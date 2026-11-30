@@ -313,6 +313,7 @@ type
     procedure pm_RemoveFromListClick(Sender: TObject);
     procedure pm_FindStaleClick(Sender: TObject);
     procedure pm_ScrapeMissingClick(Sender: TObject);
+    procedure pm_RescrapeTextClick(Sender: TObject);
     procedure pm_SaveGameListClick(Sender: TObject);
     procedure Mnu_AutoLoadOnStartClick(Sender: TObject);
     procedure Mnu_LoadOnSelectClick(Sender: TObject);
@@ -453,6 +454,9 @@ type
       function EnsureMediaFolder( const aFolderRel: string ): Boolean;
       procedure ScrapeAndApplySelectedGames;
       procedure ScrapeMissingData;
+      procedure RescrapeTextInfo;
+      function ScrapeLogTime: string;
+      procedure ScrapeLogGameResult( aIndex: Integer; const aGameName, aResult: string );
       procedure FindImageInSubfolders;
       procedure FindVideoInSubfolders;
       procedure WMAutoLoad( var Msg: TMessage ); message WM_APP + 1;
@@ -1464,6 +1468,14 @@ var
    _Game: TGame;
 begin
    if FIsLoading then Exit;
+
+   //When no game is loaded (e.g. right after "Choose folder" clears the list)
+   //there is nothing to compare against: leave the save button disabled to
+   //avoid reading the listbox at ItemIndex = -1.
+   if lbListRoms.Items.Count = 0 then begin
+      Btn_SaveChanges.Enabled:= False;
+      Exit;
+   end;
 
    if lbListRoms.SelCount > 1 then
      Btn_SaveChanges.Enabled:= not ( Edt_Name.Text = '' ) or
@@ -3545,12 +3557,15 @@ var
    _Game: TGame;
    _Node: IXMLNode;
    _GameListPath, _ImageLink, _ImageFolder, _Ext, _PhysPath, _Name, _Desc: string;
-   _NodeAdded, _Changed: Boolean;
-   _Applied, ii: Integer;
+_NodeAdded, _Changed: Boolean;
+   _Applied, _LogIdx, ii: Integer;
    _BestPic: TMediaInfo;
    _PreviewImg: TImage;
-begin
-   if lbListRoms.SelCount <= 1 then Exit;
+ begin
+    if lbListRoms.SelCount <= 1 then Exit;
+
+   mLog.Lines.Add( '=== ' + ScrapeLogTime + ' Scrape started: ' +
+                   IntToStr( lbListRoms.SelCount ) + ' items ===' );
 
    Screen.Cursor:= crHourGlass;
    FSuppressDialogs:= True;
@@ -3559,6 +3574,7 @@ begin
    ProgressBarScrape.Max:= lbListRoms.SelCount;
    _Applied:= 0;
    _Changed:= False;
+   _LogIdx:= 0;
 
    //Switch to the Scrape tab so the user can watch the batch scraping progress.
    Pgc_Editor.ActivePage:= Tbs_Scrape;
@@ -3566,6 +3582,7 @@ begin
    try
       for ii:= 0 to Pred( lbListRoms.Items.Count ) do begin
          if not lbListRoms.Selected[ii] then Continue;
+         Inc( _LogIdx );
 
          _Game:= ( lbListRoms.Items.Objects[ii] as TGame );
 
@@ -3577,12 +3594,14 @@ begin
          FVideoScrapeLink:= '';
 
          if not GetGameXml( GetCurrentSystemId, _Game ) then begin
+            ScrapeLogGameResult( _LogIdx, _Game.Name, 'request failed' );
             ProgressBarScrape.Position:= ProgressBarScrape.Position + 1;
             Continue;
          end;
 
          ParseXml;
          if ( FInfosList.Count = 0 ) then begin
+            ScrapeLogGameResult( _LogIdx, _Game.Name, 'info not found' );
             ProgressBarScrape.Position:= ProgressBarScrape.Position + 1;
             Continue;
          end;
@@ -3608,6 +3627,7 @@ begin
          end;
 if not Assigned( _Node ) then begin
             XMLDoc.Active:= False;
+            ScrapeLogGameResult( _LogIdx, _Game.Name, 'node not found' );
             ProgressBarScrape.Position:= ProgressBarScrape.Position + 1;
             Continue;
          end;
@@ -3688,6 +3708,7 @@ end;
 
          _Changed:= True;
          Inc( _Applied );
+         ScrapeLogGameResult( _LogIdx, _Game.Name, 'applied' );
          ProgressBarScrape.Position:= ProgressBarScrape.Position + 1;
          //Process pending paint/input messages so the progress bar and the
          //current game's scrape results are actually repainted on screen.
@@ -3706,6 +3727,12 @@ end;
 
    Pgc_Editor.ActivePage:= Tbs_Main;
 
+   mLog.Lines.Add( '=== ' + ScrapeLogTime + ' Scrape finished: ' +
+      'processed=' + IntToStr( _LogIdx ) +
+      ' found=' + IntToStr( _Applied ) +
+      ' missing=' + IntToStr( _LogIdx - _Applied ) +
+      ' skipped=0 ===' );
+
    MyMessageDlg( Format( Rst_ScrapeBatchDone, [ _Applied ] ), mtInformation,
                  [mbOK], [Rst_Ok], Rst_Info );
 end;
@@ -3720,18 +3747,21 @@ var
    _Node: IXMLNode;
    _GameListPath, _ImageLink, _ImageFolder, _Ext, _PhysPath: string;
    _NodeAdded, _NeedInfo, _NeedPic, _NeedVid, _ChangedAny, _IsFileNameName: Boolean;
-   _Processed, _Skipped, _NotFound, _InfoApplied, _InfoNotFound, _PicApplied, _PicNotFound,
-   _VidApplied, _VidNotFound, ii: Integer;
+_Processed, _Skipped, _NotFound, _InfoApplied, _InfoNotFound, _PicApplied, _PicNotFound,
+   _VidApplied, _VidNotFound, _LogIdx, ii: Integer;
    _BestPic: TMediaInfo;
    _PreviewImg: TImage;
    _Name, _Desc, _Region, _Genre, _Publisher, _Developer,
    _Players, _Rating, _Date: string;
-begin
-   if lbListRoms.SelCount < 1 then Exit;
+ begin
+    if lbListRoms.SelCount < 1 then Exit;
 
    _Processed:= 0; _Skipped:= 0; _NotFound:= 0;
    _InfoApplied:= 0; _InfoNotFound:= 0;
-   _PicApplied:= 0; _PicNotFound:= 0; _VidApplied:= 0; _VidNotFound:= 0;
+   _PicApplied:= 0; _PicNotFound:= 0; _VidApplied:= 0; _VidNotFound:= 0; _LogIdx:= 0;
+
+   mLog.Lines.Add( '=== ' + ScrapeLogTime + ' Scrape missing data started: ' +
+                   IntToStr( lbListRoms.SelCount ) + ' items ===' );
 
    Screen.Cursor:= crHourGlass;
    FSuppressDialogs:= True;
@@ -3745,9 +3775,11 @@ begin
       for ii:= 0 to Pred( lbListRoms.Items.Count ) do begin
          if not lbListRoms.Selected[ii] then Continue;
          Inc( _Processed );
+         Inc( _LogIdx );
 
          _Game:= ( lbListRoms.Items.Objects[ii] as TGame );
          if _Game = nil then begin
+            ScrapeLogGameResult( _LogIdx, '?', 'request failed' );
             ProgressBarScrape.Position:= ProgressBarScrape.Position + 1;
             Continue;
          end;
@@ -3760,12 +3792,11 @@ begin
          if ( not _IsFileNameName ) and ( not _Game.Description.IsEmpty ) and
             ( not _Game.ImagePath.IsEmpty ) then begin
             Inc( _Skipped );
-            mLog.Lines.Add( 'Skipped (already scraped): ' + _Game.Name );
+            ScrapeLogGameResult( _LogIdx, _Game.Name, 'skipped (already scraped)' );
             ProgressBarScrape.Position:= ProgressBarScrape.Position + 1;
             Continue;
          end;
 
-         mLog.Lines.Add( 'Scraping: ' + _Game.Name );
          //Show the current game's file on the Scrape tab (the per-game display
          //handler is not invoked during a batch, so set it explicitly).
          Edt_ScrapeRomPath.Text:= _Game.RomPath;
@@ -3785,6 +3816,7 @@ begin
          FVideoScrapeLink:= '';
 
          if not GetGameXml( GetCurrentSystemId, _Game ) then begin
+            ScrapeLogGameResult( _LogIdx, _Game.Name, 'request failed' );
             ProgressBarScrape.Position:= ProgressBarScrape.Position + 1;
             Continue;
          end;
@@ -3798,7 +3830,7 @@ begin
             FillFields;
             if Pos( Cst_ScrapeNotFoundMarker, Edt_ScrapeName.Text ) > 0 then begin
                Inc( _NotFound );
-               mLog.Lines.Add( 'Not found: ' + _Game.Name );
+               ScrapeLogGameResult( _LogIdx, _Game.Name, 'not found' );
                ProgressBarScrape.Position:= ProgressBarScrape.Position + 1;
                Continue;
             end;
@@ -3871,6 +3903,7 @@ begin
          end;
          if not Assigned( _Node ) then begin
             XMLDoc.Active:= False;
+            ScrapeLogGameResult( _LogIdx, _Game.Name, 'node not found' );
             ProgressBarScrape.Position:= ProgressBarScrape.Position + 1;
             Continue;
          end;
@@ -3984,14 +4017,19 @@ _Node.ChildNodes.Nodes[Cst_Name].Text:= _Name;
          end else if _NeedVid then
             Inc( _VidNotFound );
 
-         if _ChangedAny or _NodeAdded then begin
-            if _NodeAdded then
-               XMLDoc.XML.Text:= Xml.Xmldoc.FormatXMLData( XMLDoc.XML.Text );
-            XMLDoc.Active:= True;
-            XMLDoc.SaveToFile( _GameListPath );
-            FGameListChanged:= True;
-         end;
-         XMLDoc.Active:= False;
+if _ChangedAny or _NodeAdded then begin
+             if _NodeAdded then
+                XMLDoc.XML.Text:= Xml.Xmldoc.FormatXMLData( XMLDoc.XML.Text );
+             XMLDoc.Active:= True;
+             XMLDoc.SaveToFile( _GameListPath );
+             FGameListChanged:= True;
+          end;
+          XMLDoc.Active:= False;
+
+         if _ChangedAny then
+            ScrapeLogGameResult( _LogIdx, _Game.Name, 'applied' )
+         else
+            ScrapeLogGameResult( _LogIdx, _Game.Name, 'no changes' );
 
          ProgressBarScrape.Position:= ProgressBarScrape.Position + 1;
          Application.ProcessMessages;
@@ -4007,10 +4045,249 @@ _Node.ChildNodes.Nodes[Cst_Name].Text:= _Name;
 
    Pgc_Editor.ActivePage:= Tbs_Main;
 
+   mLog.Lines.Add( '=== ' + ScrapeLogTime + ' Scrape missing data finished: ' +
+      'processed=' + IntToStr( _Processed ) +
+      ' found=' + IntToStr( _InfoApplied + _PicApplied + _VidApplied ) +
+      ' missing=' + IntToStr( _NotFound + _InfoNotFound + _PicNotFound + _VidNotFound ) +
+      ' skipped=' + IntToStr( _Skipped ) + ' ===' );
+
    MyMessageDlg( Format( Rst_ScrapeMissingDone,
       [ _Processed, _Skipped, _NotFound, _InfoApplied, _InfoNotFound,
         _PicApplied, _PicNotFound, _VidApplied, _VidNotFound ] ),
       mtInformation, [mbOK], [Rst_Ok], Rst_Info );
+end;
+
+//Re-scrapes, for every selected game, only the text info
+//(name/description/region/genre/publisher/developer/players/rating/date) in the
+//current UI language, always replacing the existing values. Picture and video
+//are never downloaded nor touched. Shows a progress bar and a summary at the end.
+procedure TFrm_Editor.RescrapeTextInfo;
+var
+   _Game: TGame;
+   _Node: IXMLNode;
+   _GameListPath: string;
+   _NodeAdded, _ChangedAny: Boolean;
+_Processed, _NotFound, _InfoApplied, _InfoNotFound, _LogIdx, ii: Integer;
+   _Name, _Desc, _Region, _Genre, _Publisher, _Developer,
+   _Players, _Rating, _Date: string;
+ begin
+    if lbListRoms.SelCount < 1 then Exit;
+
+    _Processed:= 0; _NotFound:= 0;
+    _InfoApplied:= 0; _InfoNotFound:= 0; _LogIdx:= 0;
+
+    mLog.Lines.Add( '=== ' + ScrapeLogTime + ' Scrape text only started: ' +
+                    IntToStr( lbListRoms.SelCount ) + ' items ===' );
+
+    Screen.Cursor:= crHourGlass;
+    FSuppressDialogs:= True;
+    //Switch to the Scrape tab so the user can watch the per-game scrape results.
+    Pgc_Editor.ActivePage:= Tbs_Scrape;
+    ProgressBarScrape.Visible:= True;
+    ProgressBarScrape.Position:= 0;
+    ProgressBarScrape.Max:= lbListRoms.SelCount;
+
+    try
+       for ii:= 0 to Pred( lbListRoms.Items.Count ) do begin
+          if not lbListRoms.Selected[ii] then Continue;
+          Inc( _Processed );
+          Inc( _LogIdx );
+
+          _Game:= ( lbListRoms.Items.Objects[ii] as TGame );
+          if _Game = nil then begin
+             ScrapeLogGameResult( _LogIdx, '?', 'request failed' );
+             ProgressBarScrape.Position:= ProgressBarScrape.Position + 1;
+             Continue;
+          end;
+
+         Edt_ScrapeRomPath.Text:= _Game.RomPath;
+
+         //reset per-game scrape data
+         FScrapedGame:= _Game;
+         FInfosList.Clear;
+         FPictureLinks.Clear;
+         FImgList.Clear;
+         FVideoScrapeLink:= '';
+
+         if not GetGameXml( GetCurrentSystemId, _Game ) then begin
+            ScrapeLogGameResult( _LogIdx, _Game.Name, 'request failed' );
+            ProgressBarScrape.Position:= ProgressBarScrape.Position + 1;
+            Continue;
+         end;
+
+         ParseXml;
+
+         //Screenscraper marks an unrecognized game with a synthetic name. When
+         //present the game was NOT found, so we apply none of the data.
+         if FInfosList.Count > 0 then begin
+            FillFields;
+            if Pos( Cst_ScrapeNotFoundMarker, Edt_ScrapeName.Text ) > 0 then begin
+               Inc( _NotFound );
+               ScrapeLogGameResult( _LogIdx, _Game.Name, 'not found' );
+               ProgressBarScrape.Position:= ProgressBarScrape.Position + 1;
+               Continue;
+            end;
+         end;
+
+         if FInfosList.Count = 0 then begin
+            Inc( _InfoNotFound );
+            ScrapeLogGameResult( _LogIdx, _Game.Name, 'info not found' );
+         end else begin
+            _Name:= Edt_ScrapeName.Text;
+            _Desc:= Mmo_ScrapeDescription.Text;
+            _Region:= Edt_ScrapeRegion.Text;
+            _Genre:= Edt_ScrapeGenre.Text;
+            _Publisher:= Edt_ScrapePublisher.Text;
+            _Developer:= Edt_ScrapeDeveloper.Text;
+            _Players:= Edt_ScrapePlayers.Text;
+            _Rating:= Edt_ScrapeRating.Text;
+            _Date:= Edt_ScrapeDate.Text;
+         end;
+
+         //Show the scraped text on the Scrape tab (no picture is downloaded).
+         FImgList.Clear;
+         DisplayPictures;
+         Application.ProcessMessages;
+
+         _GameListPath:= FRootPath + FCurrentFolder + Cst_GameListFileName;
+         XMLDoc.LoadFromFile( _GameListPath );
+         _Node:= XMLDoc.DocumentElement.ChildNodes.FindNode( Cst_Game );
+         while Assigned( _Node ) do begin
+            if ( _Node.ChildNodes.Nodes[Cst_Path].Text = _Game.RomPath ) then Break;
+            _Node:= _Node.NextSibling;
+         end;
+         if not Assigned( _Node ) then begin
+            XMLDoc.Active:= False;
+            ScrapeLogGameResult( _LogIdx, _Game.Name, 'node not found' );
+            ProgressBarScrape.Position:= ProgressBarScrape.Position + 1;
+            Continue;
+         end;
+
+         _NodeAdded:= False;
+         _ChangedAny:= False;
+
+         //apply the scraped text info (always replaced)
+         if FInfosList.Count > 0 then begin
+            if ( not _Name.IsEmpty ) then begin
+               if not Assigned( _Node.ChildNodes.FindNode( Cst_Name ) ) then begin
+                  _Node.AddChild( Cst_Name ); _NodeAdded:= True;
+               end;
+               _Node.ChildNodes.Nodes[Cst_Name].Text:= _Name;
+               if not _Game.Name.Equals( _Name ) then
+                  mLog.Lines.Add( 'Name: ' + _Game.Name + ' -> ' + _Name );
+               _Game.Name:= _Name; _ChangedAny:= True;
+            end;
+            if ( not _Desc.IsEmpty ) then begin
+               if not Assigned( _Node.ChildNodes.FindNode( Cst_Description ) ) then begin
+                  _Node.AddChild( Cst_Description ); _NodeAdded:= True;
+               end;
+               _Node.ChildNodes.Nodes[Cst_Description].Text:= _Desc;
+               _Game.Description:= _Desc; _ChangedAny:= True;
+            end;
+            if ( not _Region.IsEmpty ) then begin
+               if not Assigned( _Node.ChildNodes.FindNode( Cst_Region ) ) then begin
+                  _Node.AddChild( Cst_Region ); _NodeAdded:= True;
+               end;
+               _Node.ChildNodes.Nodes[Cst_Region].Text:= _Region;
+               _Game.Region:= _Region; _ChangedAny:= True;
+            end;
+            if ( not _Genre.IsEmpty ) then begin
+               if not Assigned( _Node.ChildNodes.FindNode( Cst_Genre ) ) then begin
+                  _Node.AddChild( Cst_Genre ); _NodeAdded:= True;
+               end;
+               _Node.ChildNodes.Nodes[Cst_Genre].Text:= _Genre;
+               _Game.Genre:= _Genre; _ChangedAny:= True;
+            end;
+            if ( not _Publisher.IsEmpty ) then begin
+               if not Assigned( _Node.ChildNodes.FindNode( Cst_Publisher ) ) then begin
+                  _Node.AddChild( Cst_Publisher ); _NodeAdded:= True;
+               end;
+               _Node.ChildNodes.Nodes[Cst_Publisher].Text:= _Publisher;
+               _Game.Publisher:= _Publisher; _ChangedAny:= True;
+            end;
+            if ( not _Developer.IsEmpty ) then begin
+               if not Assigned( _Node.ChildNodes.FindNode( Cst_Developer ) ) then begin
+                  _Node.AddChild( Cst_Developer ); _NodeAdded:= True;
+               end;
+               _Node.ChildNodes.Nodes[Cst_Developer].Text:= _Developer;
+               _Game.Developer:= _Developer; _ChangedAny:= True;
+            end;
+            if ( not _Players.IsEmpty ) then begin
+               if not Assigned( _Node.ChildNodes.FindNode( Cst_Players ) ) then begin
+                  _Node.AddChild( Cst_Players ); _NodeAdded:= True;
+               end;
+               _Node.ChildNodes.Nodes[Cst_Players].Text:= _Players;
+               _Game.Players:= _Players; _ChangedAny:= True;
+            end;
+            if ( not _Rating.IsEmpty ) then begin
+               if not Assigned( _Node.ChildNodes.FindNode( Cst_Rating ) ) then begin
+                  _Node.AddChild( Cst_Rating ); _NodeAdded:= True;
+               end;
+               _Node.ChildNodes.Nodes[Cst_Rating].Text:= _Rating;
+               _Game.Rating:= _Rating; _ChangedAny:= True;
+            end;
+            if ( not _Date.IsEmpty ) then begin
+               if not Assigned( _Node.ChildNodes.FindNode( Cst_ReleaseDate ) ) then begin
+                  _Node.AddChild( Cst_ReleaseDate ); _NodeAdded:= True;
+               end;
+               _Node.ChildNodes.Nodes[Cst_ReleaseDate].Text:= FormatDateFromString( _Date, True );
+               _Game.ReleaseDate:= _Date; _ChangedAny:= True;
+            end;
+if _ChangedAny then Inc( _InfoApplied );
+          end;
+
+if _ChangedAny then
+            ScrapeLogGameResult( _LogIdx, _Game.Name, 'info applied' )
+         else
+            ScrapeLogGameResult( _LogIdx, _Game.Name, 'no new data' );
+
+         if _ChangedAny or _NodeAdded then begin
+            if _NodeAdded then
+               XMLDoc.XML.Text:= Xml.Xmldoc.FormatXMLData( XMLDoc.XML.Text );
+            XMLDoc.Active:= True;
+            XMLDoc.SaveToFile( _GameListPath );
+            FGameListChanged:= True;
+         end;
+         XMLDoc.Active:= False;
+
+         ProgressBarScrape.Position:= ProgressBarScrape.Position + 1;
+         Application.ProcessMessages;
+      end;
+    finally
+       FSuppressDialogs:= False;
+       ProgressBarScrape.Visible:= False;
+       Screen.Cursor:= crDefault;
+    end;
+
+    if FGameListChanged then
+       LoadGamesList( getCurrentFolderName );
+
+    Pgc_Editor.ActivePage:= Tbs_Main;
+
+    mLog.Lines.Add( '=== ' + ScrapeLogTime + ' Scrape text finished: ' +
+       'processed=' + IntToStr( _Processed ) +
+       ' found=' + IntToStr( _InfoApplied ) +
+       ' missing=' + IntToStr( _NotFound + _InfoNotFound ) +
+       ' skipped=0 ===' );
+
+    MyMessageDlg( Format( Rst_RescrapeTextDone,
+      [ _Processed, _NotFound, _InfoApplied, _InfoNotFound ] ),
+      mtInformation, [mbOK], [Rst_Ok], Rst_Info );
+end;
+
+//Returns the current time formatted as HH:MM:SS, used to timestamp the log
+//lines of the batch-scraping operations.
+function TFrm_Editor.ScrapeLogTime: string;
+begin
+   Result:= FormatDateTime( 'hh:nn:ss', Now );
+end;
+
+//Logs one numbered per-game line in the group-scraping log, in the form
+//"<index>: <game name> -> <result>".
+procedure TFrm_Editor.ScrapeLogGameResult( aIndex: Integer;
+   const aGameName, aResult: string );
+begin
+   mLog.Lines.Add( IntToStr( aIndex ) + ': ' + aGameName + ' -> ' + aResult );
 end;
 
 //Searches the whole system folder (and its subfolders) for an image file whose
@@ -5102,6 +5379,15 @@ end;
 procedure TFrm_Editor.pm_ScrapeMissingClick(Sender: TObject);
 begin
    ScrapeMissingData;
+end;
+
+//Context menu item: re-scrapes, for every selected game, the text info
+//(name/description/region/genre/publisher/developer/players/rating/date) in the
+//current UI language, always replacing the existing values. Picture and video
+//are never touched.
+procedure TFrm_Editor.pm_RescrapeTextClick(Sender: TObject);
+begin
+   RescrapeTextInfo;
 end;
 
 procedure TFrm_Editor.RemoveRegionFromGameName( aGame: TGame; aStartPos: Integer );

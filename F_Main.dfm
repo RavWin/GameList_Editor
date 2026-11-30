@@ -18431,6 +18431,10 @@ object Frm_Editor: TFrm_Editor
       Caption = 'Scrape missing data'
       OnClick = pm_ScrapeMissingClick
     end
+    object pm_RescrapeText: TMenuItem
+      Caption = 'Re-scrape text info'
+      OnClick = pm_RescrapeTextClick
+    end
     object pm_FileNameToGameName: TMenuItem
       Caption = 'Use file name as game name'
       OnClick = Mnu_FileNameToGameNameClick

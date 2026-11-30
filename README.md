@@ -1,7 +1,7 @@
 # GameList Editor — personal fork
 
-This is a **personal fork** of [GameList Editor](https://github.com/andresdelcampo/GameList_Editor),
-built on top of the "2025" revival. It adds a refreshed UI, a faster and safer
+This is a **RaJa fork** of [GameList Editor](https://github.com/andresdelcampo/GameList_Editor),
+built on top of the GameList Editor 2025. It adds a refreshed UI, a faster and safer
 workflow, and a set of new tools for maintaining large game collections.
 
 > The upstream "2025" state (Delphi 12, TLS 1.3 scraping, video support,
@@ -9,7 +9,7 @@ workflow, and a set of new tools for maintaining large game collections.
 > **[README2025.md](README2025.md)**. This document only lists what **this
 > fork** changes on top of it.
 
-![GameListEditor](https://github.com/user-attachments/assets/6ed10488-1336-4b9b-ad8e-47df39bdc4eb)
+![GameListEditor](Images/Presentation/GLE2026.1.png)
 
 ---
 

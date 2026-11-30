@@ -138,6 +138,9 @@ Rst_SaveChanges = 'The GameList has been modified.' + sLineBreak +
       'Info updated: %d   Info not found: %d' + sLineBreak +
       'Picture updated: %d   Picture not found: %d' + sLineBreak +
       'Video updated: %d   Video not found: %d';
+   Rst_RescrapeTextDone = 'Text info re-scraping finished.' + sLineBreak +
+      'Processed: %d game(s)   Not found: %d game(s)' + sLineBreak +
+      'Info updated: %d   Info not found: %d';
    Rst_FindImageDone = 'Image search finished: %d game(s) updated.';
    Rst_FindVideoDone = 'Video search finished: %d game(s) updated.';
 
