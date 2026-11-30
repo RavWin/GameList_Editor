@@ -4281,7 +4281,7 @@ if _ChangedAny then
     mLog.Lines.Add( '=== ' + ScrapeLogTime + ' Scrape text finished: ' +
        'processed=' + IntToStr( _Processed ) +
        ' found=' + IntToStr( _InfoApplied ) +
-       ' missing=' + IntToStr( _NotFound + _InfoNotFound ) +
+       ' missing=' + IntToStr( _Processed - _InfoApplied ) +
        ' skipped=0 ===' );
 
     MyMessageDlg( Format( Rst_RescrapeTextDone,
