@@ -9978,6 +9978,9 @@ object Frm_Editor: TFrm_Editor
             Height = 375
             Align = alBottom
             TabOrder = 1
+            DesignSize = (
+              491
+              375)
             object Lbl_Name: TLabel
               Left = 9
               Top = 5
@@ -10058,6 +10061,7 @@ object Frm_Editor: TFrm_Editor
               Top = 148
               Width = 474
               Height = 184
+              Anchors = [akLeft, akTop, akRight]
               Enabled = False
               ScrollBars = ssVertical
               TabOrder = 0
@@ -10129,6 +10133,7 @@ object Frm_Editor: TFrm_Editor
               Top = 22
               Width = 474
               Height = 21
+              Anchors = [akLeft, akTop, akRight]
               Enabled = False
               TabOrder = 7
               OnChange = FieldChange

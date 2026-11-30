@@ -455,6 +455,7 @@ type
       procedure ScrapeAndApplySelectedGames;
       procedure ScrapeMissingData;
       procedure RescrapeTextInfo;
+      function IsScrapeNotFound: Boolean;
       function ScrapeLogTime: string;
       procedure ScrapeLogGameResult( aIndex: Integer; const aGameName, aResult: string );
       procedure FindImageInSubfolders;
@@ -3558,7 +3559,7 @@ var
    _Node: IXMLNode;
    _GameListPath, _ImageLink, _ImageFolder, _Ext, _PhysPath, _Name, _Desc: string;
 _NodeAdded, _Changed: Boolean;
-   _Applied, _LogIdx, ii: Integer;
+   _Applied, _NotFound, _LogIdx, ii: Integer;
    _BestPic: TMediaInfo;
    _PreviewImg: TImage;
  begin
@@ -3573,6 +3574,7 @@ _NodeAdded, _Changed: Boolean;
    ProgressBarScrape.Position:= 0;
    ProgressBarScrape.Max:= lbListRoms.SelCount;
    _Applied:= 0;
+   _NotFound:= 0;
    _Changed:= False;
    _LogIdx:= 0;
 
@@ -3610,6 +3612,17 @@ _NodeAdded, _Changed: Boolean;
          FillFields;
          _Name:= Edt_ScrapeName.Text;
          _Desc:= Mmo_ScrapeDescription.Text;
+
+         //Screenscraper marks an unrecognized game with a synthetic name. When
+         //present the game was NOT found, so we apply neither the text nor the
+         //(blank) picture and move on to the next game.
+         if IsScrapeNotFound then begin
+            Inc( _NotFound );
+            ScrapeLogGameResult( _LogIdx, _Game.Name, 'not found' );
+            ProgressBarScrape.Position:= ProgressBarScrape.Position + 1;
+            Continue;
+         end;
+
          //Let the UI repaint so the current game's scraped data is visible
          //before the (blocking) picture download below.
          Application.ProcessMessages;
@@ -3730,6 +3743,7 @@ end;
    mLog.Lines.Add( '=== ' + ScrapeLogTime + ' Scrape finished: ' +
       'processed=' + IntToStr( _LogIdx ) +
       ' found=' + IntToStr( _Applied ) +
+      ' notfound=' + IntToStr( _NotFound ) +
       ' missing=' + IntToStr( _LogIdx - _Applied ) +
       ' skipped=0 ===' );
 
@@ -3828,7 +3842,7 @@ _Processed, _Skipped, _NotFound, _InfoApplied, _InfoNotFound, _PicApplied, _PicN
          //(neither text nor image/video) and move on to the next game.
          if _NeedInfo and ( FInfosList.Count > 0 ) then begin
             FillFields;
-            if Pos( Cst_ScrapeNotFoundMarker, Edt_ScrapeName.Text ) > 0 then begin
+            if IsScrapeNotFound then begin
                Inc( _NotFound );
                ScrapeLogGameResult( _LogIdx, _Game.Name, 'not found' );
                ProgressBarScrape.Position:= ProgressBarScrape.Position + 1;
@@ -4121,7 +4135,7 @@ _Processed, _NotFound, _InfoApplied, _InfoNotFound, _LogIdx, ii: Integer;
          //present the game was NOT found, so we apply none of the data.
          if FInfosList.Count > 0 then begin
             FillFields;
-            if Pos( Cst_ScrapeNotFoundMarker, Edt_ScrapeName.Text ) > 0 then begin
+            if IsScrapeNotFound then begin
                Inc( _NotFound );
                ScrapeLogGameResult( _LogIdx, _Game.Name, 'not found' );
                ProgressBarScrape.Position:= ProgressBarScrape.Position + 1;
@@ -4288,6 +4302,15 @@ procedure TFrm_Editor.ScrapeLogGameResult( aIndex: Integer;
    const aGameName, aResult: string );
 begin
    mLog.Lines.Add( IntToStr( aIndex ) + ': ' + aGameName + ' -> ' + aResult );
+end;
+
+//Returns True when Screenscraper replied "not found" for the current game.
+//Screenscraper marks an unrecognized game with a synthetic name; when this
+//marker is present in the scraped name the game must be treated as NOT found
+//and none of the scraped data (text/picture/video) may be applied.
+function TFrm_Editor.IsScrapeNotFound: Boolean;
+begin
+   Result:= Pos( Cst_ScrapeNotFoundMarker, Edt_ScrapeName.Text ) > 0;
 end;
 
 //Searches the whole system folder (and its subfolders) for an image file whose
