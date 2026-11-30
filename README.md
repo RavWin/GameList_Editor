@@ -59,10 +59,10 @@ workflow, and a set of new tools for maintaining large game collections.
   the name/folder/image lookup arrays and Screenscraper ID 43, plus system logos.
 - **Proper handling for CPS 1, CPS 2, CPS 3, Famicom and Super Famicom**
   systems (recognition, logos and scraping support).
-- **Only the app icon is embedded in the binary** (via the project `.res`). The
-  system-logo and default-picture image collections are declared but not yet
-  populated, so system logos are not shown at runtime and no separate
-  `Resources` folder is read for them.
+- **All resources embedded in the binary.** System logos (with alpha) and the
+  default picture are compiled into the executable (in the form's
+  `TImageCollection`s), so a separate `Resources` folder is not needed at
+  runtime; any files there are only unused fallbacks.
 
 ### UI / usability
 - **Context menus** on the Picture tab (*Change Picture*, *Change Picture to
