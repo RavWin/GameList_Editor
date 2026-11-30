@@ -1,154 +1,153 @@
-# GameList Editor v1.1 is renewed
-* Delphi 12 support
-* Design cleanup
-* Video/Image window is larger
-* Themes fixed
-* Resizable window for work with large lists
-* 64 bit native support
-* New controls arrangement
+# GameList Editor — personal fork
+
+This is a **personal fork** of [GameList Editor](https://github.com/andresdelcampo/GameList_Editor),
+built on top of the "2025" revival. It adds a refreshed UI, a faster and safer
+workflow, and a set of new tools for maintaining large game collections.
+
+> The upstream "2025" state (Delphi 12, TLS 1.3 scraping, video support,
+> ANY-system recognition, extra filters, languages) is described in
+> **[README2025.md](README2025.md)**. This document only lists what **this
+> fork** changes on top of it.
 
 ![GameListEditor](https://github.com/user-attachments/assets/6ed10488-1336-4b9b-ad8e-47df39bdc4eb)
 
-# GameList Editor 2025 is here!
-This repository intends to contribute to GameList Editor development and bring it back to life as NeeeeB is not planning to build it anymore and it is no longer scraping or recognizing new systems.
+---
 
-GameList Editor is now in the best shape it ever had! 
-* **Full Video support!** with playback! -also buttons for changing and deleting the video. Also basic **video scraping** and a new Missing Videos filter 
-* **Recognize ANY system.** No longer limited to a few preconfigured folder names.
-* **Batch editing** so that you can set fields like region, genre, favorite, hidden, date, developer or even description to all selected games with one button click.
-* **More filters (NEW 2025!)** like Same Genre, Same or Lower Rating, Same Publisher, Same Name, Same ROM, etc. so it is easier than ever to explore, edit or delete similar games.
-* **Mass deletion** especially powerful when combined with the new filters. Easier than ever to delete games of a specific Genre, or low rating, etc.
-* **Support for kidgame tag** so it is easier to mark or filter kid friendly games. 
-* **Scraping is now in top shape!** It now supports TLS 1.3 to be able to talk to the server again. The former implementation was obsolete and no longer working due to new security requirements from the server. It is now up to date.
-* **Scraping is much more resilient** -far less crashes when malformed XML or unexpected structure came from the server.
-* **Languages are back better than ever!** The translations were not included in this fork releases before (by mistake). The resources are added back with the latest new labels in all supported languages.
-* Adds **logos and scraping** info for **20 more systems**: '3do', 'amiga' (generic), 'amigacd32', 'arcade', 'atari5200', 'atarilynx', 'cdtv', 'coleco', 'daphne', 'gx4000', 'intellivision', 'naomi', 'neogeocd', 'openbor', 'ports', 'saturn', 'snescd', 'x68000', 'atomiswave', 'ti99', 'snesmsu1', 'gameandwatch', 'nds', 'odyssey2', 'tg16', 'tg16cd', 'pspminis'. 
-* **Active support.** Feel free to open Issues or participate in Discussions to share feedback about the tool and make it better. Those sections are now available in this fork.
+## New features
 
-**NOTE**: On high resolution screens you may want to right click on Properties in GameListEditor.exe, click on Compatibility, Change high DPI settings button, mark Override high DPI scaling behavior... to System (dropdown). Ok and Ok. 
+### Collection management
+- **Advanced game list** (replaces the unused `Lbx_Games` list):
+  - Owner-drawn list of the current system's games showing colored **media
+    status glyphs** (Image, Video, Box, Manual, Wheel, Tips & Tricks, Map)
+    next to each game name.
+  - Image/Video presence comes from the resolved `gamelist.xml` paths; the other
+    media types are detected by scanning the system `<media>` subfolders for a
+    file matching the ROM name.
+  - **Sorting** (`cbSortList`) by game name, file name, and presence of image,
+    video or description.
+  - **Duplicate search** (`bFindDupes`) highlights duplicate games by game name,
+    ROM file name or CRC32 (duplicate groups are colored green/red).
+- **Find stale records** — select all games with no ROM file via the game list
+  context menu, so you can review or delete them.
+- **Reload GameList** — re-read the current system's `gamelist.xml` from disk
+  (purges cached views and replaces the list) via *Actions → System*.
+- **Remove from list / Delete** improvements with colored highlighting of
+  newly added ROMs.
+- **FindGameRoms** — locate the ROM file for a selected game.
+- **Save Selected System** — the last selected system (by folder name) is saved
+  with the root folder in `Resources\Settings.ini` and restored on startup.
 
-**Requirement Warning** It requires Windows Media Player installed. If you see an error message EOleSysError / Class not registered when launching, please check https://github.com/andresdelcampo/GameList_Editor/issues/18 
+### Scraping
+- **Batch scraping** of all selected games.
+- **"Scrape missing data"** context-menu command: for each selected game it
+  scrapes missing text (always replaced), missing picture and missing video,
+  skipping games that are already scraped.
+  - Progress is shown on the **Scrape** tab with a progress bar; a per-game log
+    (including `Old -> New` name changes) is written to the Game List tab.
+  - **"Not found" detection** — when the scraper returns the synthetic
+    `ZZZ(notgame):#NONGAME` name, the game is counted as *not found* and **none**
+    of the scraped data (text/image/video) is applied.
+  - A final summary reports processed, skipped (already scraped), not-found and
+    applied counts.
+- **Save-after-scrape fix** (see Bug fixes) — new games are added to the XML.
 
-### Quickstart for New users:
-- Select your language in Options / Language.
-- If you want to scrape games, enter your Screenscraper.fr user and password in Options / Network / Configure.
-- Select File / Choose folder and point to your PC folder or even network RetroPie / Recalbox containing your game systems folders with roms, etc.
-- Note: This tool is not intended for massive scraping but for collection refining - you may use https://www.skraper.net/ for massive scraping purposes.
+### System support
+- **Added Atari 800 (Atari 8-bit) system** — new `skAT800` enum entry wired into
+  the name/folder/image lookup arrays and Screenscraper ID 43, plus system logos.
+- **Proper handling for CPS 1, CPS 2, CPS 3, Famicom and Super Famicom**
+  systems (recognition, logos and scraping support).
+- **All resources embedded in the binary.** System logos (with alpha) and other
+  media are compiled into the executable, so a separate `Resources` folder is no
+  longer required at runtime.
 
-![GameListEditor2](https://user-images.githubusercontent.com/33843515/147408203-ff75b5da-4b4a-484c-b771-fa0eb2b887c1.png)
+### UI / usability
+- **Context menus** on the Picture tab (*Change Picture*, *Change Picture to
+  default*, *Delete Picture*) and Video tab (*Change Video*, *Delete Video*),
+  and a **game list context menu** (scrape, find stale, file-name→game-name,
+  change-all-missing-pictures-to-default, and more).
+- **Tri-state checkboxes** for Kid Game / Hidden / Favourite (replacing the old
+  yes/no comboboxes): checked = apply, unchecked = apply false, **grayed =
+  don't change** — so a batch edit only touches the fields you actually choose.
+- **"Change all missing pictures to default"** command added to the game list
+  context menu.
 
-### Info for developers / contributors:
-There are some very significant changes to the inner workings of GameList Editor as most of the tooling was 5+ years old and in many cases obsolete.
-* GameList Editor is now in Delphi 10.4
-* Internet Direct (Indy) did not support TLS 1.3, so it has been migrated to TNetHttpClient (included in Delphi 10.4). It no longer requires additional DLLs in the main directory.
-* Dependency on Windows Media Player ActiveX (included in Windows 7 and later -including Windows 11). Implemented in your development environment following: https://chapmanworld.com/windows-media-player-in-delphi/
-* DxGetText used for translations is also deprecated and not working in Windows 10/11, but J. Rathlev has made his own Windows 10/11 version -you can download it from https://personal-backup.rathlev-home.de/translate.html . Translations can be made using the same process as described in http://dxgettext.po.dk/documentation/how-to
+---
 
+## Design & UI
 
-# Original readme
-![alt text](https://github.com/NeeeeB/GameList_Editor/blob/master/Images/logo.png)
+- **Full layout redesign** — all controls rearranged; controls sizes and
+  alignment fixed.
+- **Resizable window** that scales to fit large game lists.
+- **More compact design**; the video/image preview windows are **auto-sized**.
+- **Logo moved to the Scraper page**.
+- **64-bit native build** support (Win64), alongside the existing Win32 build.
+- **Auto-load gamelist on startup** — the last opened system is loaded
+  automatically.
 
-***NOTE: NeeeeB is no longer supporting the project. The fork https://github.com/andresdelcampo/GameList_Editor is now supporting it and keeping it up to date with newer systems and additional features.***
+---
 
-GameList Editor is a tool written in Delphi(Windows only but Wine compatible) to help the edition of gamelist.xml files generated from UXS for Recalbox or Retropie.
+## Bug fixes
 
-*GameList Editor est un outil écrit en Delphi(Windows uniquement mais compatible Wine) vous permettant d'éditer facilement vos gamelist.xml Recalbox ou Retropie créés par UXS.*
+- **Fixed Windows Media Player package build.** The `pkg_windowsmediaplayer`
+  package no longer references the non-existent `..\..\22.0\Imports\WMPLib_TLB.*`
+  (Delphi 22.0) paths nor the missing `.dcr` resource, so the Win32 build succeeds
+  on Delphi 12/Studio 23. `WMPLib_TLB.pas` is now included in the project.
+- **Fixed theme manager.** Incorrect theme indexes prevented the "Windows 10"
+  (and other) themes from applying; themes now switch correctly.
+- **Fixed settings (INI) save crash.** Saving to a non-existent `Resources`
+  folder no longer raises an error; the folder is created when needed.
+- **Fixed "Last played" date handling.**
+- **Fixed wrong ROM/media paths when loading** a gamelist, and fixed folder
+  path handling in general.
+- **Fixed null-cases on XML tag checks** — malformed or unexpected gamelist XML
+  no longer crashes.
+- **Fixed crashes when deleting duplicates and with filters after deletion.**
+- **Fixed `FFilteredGames` dangling pointers** when the filtered list references
+  freed games.
+- **Fixed text color** rendering issues in the game list.
+- **Save-after-scrape fix:** scraping now creates a new `<game>` node when the
+  scanned game is not yet present in `gamelist.xml` instead of silently doing
+  nothing.
+- **Save prompt on system switch** — unsaved changes are no longer silently lost.
+- **"Delete Video" button** was enabled in the wrong scenario; now it is only
+  active when a video is actually present.
+- **Fixed the game list display** to correctly reflect the "List by ROM name"
+  and "Full ROM name" options.
+- **Fixed invalid theme and video update** issues inherited from upstream.
 
-It relies heavily on the fact that your gamelist.xml have been generated by Universal XML Scraper by Screech:
+---
 
-*Il dépend fortement du fait que vos gamelist.xml aient été générés par Universal XML Scraper par Screech:*
-https://github.com/Universal-Rom-Tools/Universal-XML-Scraper
+## Performance optimizations
 
-![alt text](https://github.com/NeeeeB/GameList_Editor/blob/master/Images/Presentation/Capture.PNG)
+- **Progress bar while loading a system folder.** A new two-pass loader counts
+  all games first (to size the progress bar accurately) and then fills the list,
+  advancing the bar and pumping messages during the long synchronous load.
+- **Deferred folder auto-load** (`PostMessage` → `WMAutoLoad`) so the window and
+  progress bar are visible while a large system loads on startup.
+- **Faster and safer collection editing** through the media-status list and
+  duplicate highlighting, reducing the need to open and re-scan the gamelist.
 
-Basic features are :
-- Choose the folder where your systems folder are stored (aka "roms" folder).
-- Edit on your PC or directly on your Pi (you can configure SSH if needed but default configuration is included).
-- Change the content of every field of the gamelist.xml
-- Convert all text to upper/lowercase (by system or per game)
-- Remove region from the game name (ie. [xxx]).
-- Change picture of a game (to another or to a default one).
-- Remove picture of a game.
-- Set default picture to all missing pictures of a system.
-- God Mode : allows you to delete a Game (use with caution, it **REALLY** deletes the game and its entry in the gamelist.xml !!).
-- More options are available and are detailed in the help window (displayed at first startup of the tool).
+---
 
-*Options de base :*
-- *Choisissez le dossier où se trouvent tous vos dossiers de systèmes (en général le dossier "roms").*
-- *Editez les gamelist sur votre PC ou directement sur votre Pi (SSH configuré par défaut mais possibilité de changer les identifiants).*
-- *Changez le contenu de n'importe quel champ du gamelist.xml*
-- *Convertissez tout le texte en majuscule/minuscule (par système ou par jeu)*
-- *Supprimez le tag de région dans le nom du jeu (ex. [xxx]).*
-- *Changez l'image d'un jeu (par une autre pour par celle par défaut).*
-- *Supprimez l'image d'un jeu.*
-- *Attribuez l'image par défaut pour tous les jeux d'un système qui n'ont pas d'image.*
-- *God Mode : permet de supprimer un jeu (utiliser avec précaution ça supprime **REELLEMENT** le jeu et son entrée dans le gamelist.xml !!)*
-- *D'autres options sont disponibles et sont détaillées dans la fenêtre d'aide (qui s'affiche au premier démarrage de l'outil).*
+## Build
 
-Screenshots :
+A **`build.cmd`** script is provided for command-line builds:
 
-![alt text](https://github.com/NeeeeB/GameList_Editor/blob/master/Images/Presentation/Capture2.PNG)
+- Resolves `rsvars.bat` from the `RSVARS` variable or `PATH` (Delphi 12 / Studio 23.0).
+- `BUILD_CONFIG` / `BUILD_PLATFORM` are applied after `rsvars.bat` so the Delphi
+  environment does not override them.
+- Builds `GameListEditor.dproj` for the requested platform; the Win32-only
+  `pkg_windowsmediaplayer.dproj` is built separately and only on non-Win64 targets.
 
-![alt text](https://github.com/NeeeeB/GameList_Editor/blob/master/Images/Presentation/Capture3.PNG)
+```
+build.cmd            # Release / Win64 by default
+```
 
-![alt text](https://github.com/NeeeeB/GameList_Editor/blob/master/Images/Presentation/Capture4.PNG)
+---
 
-There are also 16 themes available in the tool, pick the one you prefer in the options !!
+## Developers
 
-*Vous pouvez choisir votre thème préféré dans les options entre 16 différents !!*
-
-![alt text](https://github.com/NeeeeB/GameList_Editor/blob/master/Images/Presentation/Capture5.PNG)
-
-Examples of themes :
-
-*Exemples de thèmes :*
-
-![alt text](https://github.com/NeeeeB/GameList_Editor/blob/master/Images/Presentation/mosaic.png)
-
-# For users (Pour les utilisateurs) :
-All you need is the package available in the release section.
-
-https://github.com/NeeeeB/GameList_Editor/releases
-
-Just unzip and you're good to go !!
-
-This is a beta version for the moment, many features will be added in the future but it is already pretty fast.
-(It loads my 5 systems with almost 3000 games in less than a second).
-Loading of gamelist.xml will be slower if you do it directly from your Raspberry (depends on your connexion mostly).
-
-*Tout ce dont vous avez besoin, c'est du package disponible dans la section "release".*
-
-https://github.com/NeeeeB/GameList_Editor/releases
-
-*Dézippez, et c'est parti !!*
-
-*C'est une version Béta pour le moment, d'autres options seront ajoutées par la suite mais l'outil est déjà plutôt rapide.
-(Il charge mes 5 systèmes avec quasiment 3000 jeux en moins d'une seconde).
-Le chargement des gamelist.xml sera un peu plus lent depuis votre Pi (dépend essentiellement de votre connexion).*
-
-Support is available here :
-
-*Le support est disponible ici :*
-https://forum.recalbox.com/topic/9265/soft-gamelist-editor
-
-Prérequis/Prerequisites Wine :
-
-- WineHQ 2.0.2
-- Configured as Vista (needed for the folder selector...)
-- Lib MSXML6
-- GameList Editor theme set to "windows basic"
-
-
-# For Developers (Pour les développeurs) :
-It is developed with Embarcadero 10.2.1 (Tokyo) but it has been tested and builds too on Embarcadero 10.1 (Berlin).
-All you need is the source code, and the Resources folder to be placed in the same directory as your .exe file.
-You also need to put the plink.exe in the resources folder.
-
-*L'outil est développé en Delphi avec Embarcadero 10.2.1 (Tokyo) mais il a été testé avec Embarcadero 10.1 (Berlin).
-Vous avez uniquement besoin du code source et du dossier resources placé dans le même répertoire que l'exécutable.
-Vous devrez également ajouter plink.exe dans le dossier resources*
-
-https://www.chiark.greenend.org.uk/~sgtatham/putty/latest.html
-
-
-
+The project remains Delphi-based. See the upstream notes in
+[README2025.md](README2025.md) for the tooling history (Indy → `TNetHttpClient`
+TLS 1.3, Windows Media Player ActiveX, DxGetText translations). This fork keeps
+those foundations and adds the features listed above on top of them.

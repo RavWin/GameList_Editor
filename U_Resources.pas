@@ -88,9 +88,9 @@ resourcestring
               'https://www.recalbox.com/' + sLineBreak +
               'https://retropie.org.uk/' + sLineBreak + sLineBreak +
               'It is written in Delphi 11.3 by NeeeeB and andresdelcampo' + sLineBreak +
-              'abd fixed with Delphi 12.3 by RaJa a.k.a. Andrew Kambaroff' + sLineBreak +
+              'and extended with Delphi 12.3 by RaJa a.k.a. Andrew Kambaroff' + sLineBreak +
               'Its source code is fully available at:' + sLineBreak +
-              'https://github.com/andresdelcampo/GameList_Editor' + sLineBreak + sLineBreak +
+              'https://github.com/RavWin/GameList_Editor' + sLineBreak + sLineBreak +
               'Your Gamelist.xml should have been created' + sLineBreak +
               'with Universal XML Scraper by Screech:' + sLineBreak +
               'https://github.com/Universal-Rom-Tools/Universal-XML-Scraper' + sLineBreak + sLineBreak +
@@ -132,6 +132,12 @@ Rst_SaveChanges = 'The GameList has been modified.' + sLineBreak +
    Rst_CreateFolderError = 'Error while creating the folder:';
 
    Rst_ScrapeBatchDone = 'Scraping finished: %d game(s) updated.';
+   Rst_ScrapeMissingDone = 'Missing data scraping finished.' + sLineBreak +
+      'Processed: %d game(s)   Skipped (already scraped): %d game(s)' + sLineBreak +
+      'Not found: %d game(s)' + sLineBreak +
+      'Info updated: %d   Info not found: %d' + sLineBreak +
+      'Picture updated: %d   Picture not found: %d' + sLineBreak +
+      'Video updated: %d   Video not found: %d';
    Rst_FindImageDone = 'Image search finished: %d game(s) updated.';
    Rst_FindVideoDone = 'Video search finished: %d game(s) updated.';
 
@@ -229,6 +235,12 @@ Rst_SaveChanges = 'The GameList has been modified.' + sLineBreak +
    Rst_SystemKindSNMSU1 = 'Super Nintendo MSU1';
    Rst_SystemKindNDS = 'Nintendo DS';
    Rst_SystemKindPSPM = 'PSP Minis';
+   Rst_SystemKindCPS1 = 'CAPCOM I';
+   Rst_SystemKindCPS2 = 'CAPCOM II';
+   Rst_SystemKindCPS3 = 'CAPCOM III';
+   Rst_SystemKindFAMICOM = 'Family Computer';
+   Rst_SystemKindSFC = 'Super Famicom';
+   Rst_SystemKindMAME2003 = 'M.A.M.E 2003';
    Rst_SystemKindOther = 'Other';
 
 type
@@ -315,6 +327,12 @@ type
                    skTG,
                    skTGCD,
                    skPSPM,
+                   skCPS1,
+                   skCPS2,
+                   skCPS3,
+                   skFAMICOM,
+                   skSFC,
+                   skMAME2003,
                    skOther
                    );
 
@@ -342,7 +360,8 @@ type
                  lnGerman,
                  lnEnglish,
                  lnSpanish,
-                 lnPortuguese_BR );
+                 lnPortuguese_BR,
+                 lnRussian );
 
    //enum for countries
    TCountryName = ( cnUnd,
@@ -443,6 +462,7 @@ const
    Cst_IniRootFolder = 'RootFolder';
    Cst_IniSystem = 'SelectedSystem';   // Last Selected System (Folder Name)
    Cst_IniAutoLoadOnStart = 'AutoLoadOnStart';  // Auto Load Last Root Folder on start
+   Cst_IniLoadOnSelect = 'LoadSystemOnSelect';  // Load a system's game list only when it is selected
 
    //Media folder structure (Recalbox/RetroPie style) inside each system folder.
    //Used to detect which media types exist for a game (in addition to gamelist.xml paths).
@@ -509,6 +529,7 @@ const
    Cst_AttLang = 'langue';
    Cst_AttId = 'id';
    Cst_PngExt = 'png';
+    Cst_ScrapeNotFoundMarker = 'ZZZ(notgame):#NONGAME';
    Cst_MediaBox2d = 'box-2D';
    Cst_MediaScreenShot = 'ss';
    Cst_MediaSsTitle = 'sstitle';
@@ -545,7 +566,8 @@ const
         'de',
         'en',
         'es',
-        'pt_BR' );
+        'pt_BR',
+        'ru' );
 
    //enum system / displayed system names lookup table
    Cst_SystemKindStr: array[TSystemKind] of string =
@@ -631,7 +653,13 @@ const
         Rst_SystemKindPCE,
         Rst_SystemKindPCECD,
         Rst_SystemKindPSPM,
-        Rst_SystemKindOther
+        Rst_SystemKindCPS1,
+         Rst_SystemKindCPS2,
+         Rst_SystemKindCPS3,
+         Rst_SystemKindFAMICOM,
+         Rst_SystemKindSFC,
+         Rst_SystemKindMAME2003,
+         Rst_SystemKindOther
         );
 
    //enum system / system folder names lookup table
@@ -718,6 +746,12 @@ const
         'tg16',
         'tg16cd',
         'pspminis',
+        'cps1',
+        'cps2',
+        'cps3',
+        'famicom',
+        'sfc',
+        'mame2003',
         ''
          );
 
@@ -805,6 +839,12 @@ const
         'pcengine',
         'pcenginecd',
         'pspminis',
+        'capcom1',
+        'capcom2',
+        'capcom3',
+        'famicom',
+        'sfc',
+        'mame',
         'other'
         );
 
@@ -818,7 +858,7 @@ const
         '64', '86', '48', '66', '135', '23', '13', '61', '16', '1',
         '29', '64', '130', '75', '40', '28', '129', '48', '49', '87', '115',
         '56', '70', '214', '135', '22', '210', '79', '53', '205', '210', '52',
-        '15', '104', '31', '114', '172', '0');
+        '15', '104', '31', '114', '172', '87', '88', '89', '3', '4', '75', '0');
 
    Cst_CountryName: array[TCountryName] of string =
       ( '', 'de', 'asi', 'au', 'br', 'bg', 'ca', 'cl', 'cn', 'ame', 'kr', 'cus',
@@ -826,47 +866,47 @@ const
         'mor', 'no', 'nz' , 'oce', 'nl', 'pe', 'pl', 'pt', 'cz', 'uk', 'ru', 'sk',
         'se', 'tw', 'tr', 'us' );
 
-   Cst_CountryNameFull: array[TCountryName] of array[1..5] of string =
-      ( ( '', '', '', '', '' ),
-        ( 'Allemagne', 'Deutschland', 'Germany', 'Alemania', 'Alemanha' ),
-        ( 'Asie', 'Asien', 'Asia', 'Asia', 'Ásia' ),
-        ( 'Australie', 'Australien', 'Australia', 'Australia', 'Austrália' ),
-        ( 'Brésil', 'Brasilien', 'Brazil', 'Brasil', 'Brasil' ),
-        ( 'Bulgarie', 'Bulgarien', 'Bulgaria', 'Bulgaria', 'Bulgária' ),
-        ( 'Canada', 'Kanada', 'Canada', 'Canadá', 'Canadá' ),
-        ( 'Chili', 'Chile', 'Chile', 'Chile', 'Chile' ),
-        ( 'Chine', 'China', 'China', 'China', 'China' ),
-        ( 'Continent Américain', 'Amerikanischen Kontinent', 'American continent', 'Continente americano', 'Continente americano' ),
-        ( 'Corée', 'Korea', 'Korea', 'Corea', 'Coreia' ),
-        ( 'Custom', 'Maßgeschneidert', 'Custom', 'Personalizado', 'Personalizadas' ),
-        ( 'Danemark', 'Dänemark', 'Denmark', 'Dinamarca', 'Dinamarca' ),
-        ( 'Espagne', 'Spanien', 'Spain', 'España', 'Espanha' ),
-        ( 'Europe', 'Europa', 'Europe', 'Europa', 'Europa' ),
-        ( 'Finlande', 'Finnland', 'Finland', 'Finlandia', 'Finlândia' ),
-        ( 'France', 'Frankreich', 'France', 'Francia', 'França' ),
-        ( 'Grèce', 'Griechenland', 'Greece', 'Grecia', 'Grécia' ),
-        ( 'Hongrie', 'Ungarn', 'Hungary', 'Hungría', 'Hungria' ),
-        ( 'Israel', 'Israel', 'Israel', 'Israel', 'Israel' ),
-        ( 'Italie', 'Italien', 'Italy', 'Italia', 'Itália' ),
-        ( 'Japon', 'Japan', 'Japan', 'Japón', 'Japão' ),
-        ( 'Koweït', 'Kuwait', 'Kuwait', 'Kuwait', 'Kuweit' ),
-        ( 'Monde', 'World', 'World', 'Mundo', 'Mundo' ),
-        ( 'Moyen-Orient', 'Naher Osten', 'Middle East', 'Medio Oriente', 'Médio Oriente' ),
-        ( 'Norvège', 'Norwegen', 'Norway', 'Noruega', 'Noruega' ),
-        ( 'Nouvelle-Zélande', 'Neuseeland', 'New Zealand', 'Nueva Zelanda', 'Nova Zelândia' ),
-        ( 'Océanie', 'Ozeanien', 'Oceania', 'Oceanía', 'Oceânia' ),
-        ( 'Pays-Bas', 'Niederlande', 'Netherlands', 'Holanda', 'Holanda' ),
-        ( 'Pérou', 'Peru', 'Peru', 'Perú', 'Peru' ),
-        ( 'Pologne', 'Polen', 'Poland', 'Polonia', 'Polônia' ),
-        ( 'Portugal', 'Portugal', 'Portugal', 'Portugal', 'Portugal' ),
-        ( 'République Tchèque', 'Tschechien', 'Czech republic', 'República Checa', 'República Checa' ),
-        ( 'Royaume-Uni', 'Großbritannien', 'United Kingdom', 'Reino Unido', 'Reino Unido' ),
-        ( 'Russie', 'Russland', 'Russia', 'Rusia', 'Rússia' ),
-        ( 'Slovaquie', 'Slowakei', 'Slovakia', 'Eslovaquia', 'Eslováquia' ),
-        ( 'Suede', 'Schweden', 'Sweden', 'Suecia', 'Suécia' ),
-        ( 'Taiwan', 'Taiwan', 'Taiwan', 'Taiwan', 'Taiwan' ),
-        ( 'Turquie', 'Türkei', 'Turkey', 'Turquía', 'Turquia' ),
-        ( 'USA', 'USA', 'USA', 'EUA', 'EUA' ) );
+   Cst_CountryNameFull: array[TCountryName] of array[1..6] of string =
+      ( ( '', '', '', '', '', '' ),
+        ( 'Allemagne', 'Deutschland', 'Germany', 'Alemania', 'Alemanha', 'Германия' ),
+        ( 'Asie', 'Asien', 'Asia', 'Asia', 'Ásia', 'Азия' ),
+        ( 'Australie', 'Australien', 'Australia', 'Australia', 'Austrália', 'Австралия' ),
+        ( 'Brésil', 'Brasilien', 'Brazil', 'Brasil', 'Brasil', 'Бразилия' ),
+        ( 'Bulgarie', 'Bulgarien', 'Bulgaria', 'Bulgaria', 'Bulgária', 'Болгария' ),
+        ( 'Canada', 'Kanada', 'Canada', 'Canadá', 'Canadá', 'Канада' ),
+        ( 'Chili', 'Chile', 'Chile', 'Chile', 'Chile', 'Чили' ),
+        ( 'Chine', 'China', 'China', 'China', 'China', 'Китай' ),
+        ( 'Continent Américain', 'Amerikanischen Kontinent', 'American continent', 'Continente americano', 'Continente americano', 'Американский континент' ),
+        ( 'Corée', 'Korea', 'Korea', 'Corea', 'Coreia', 'Корея' ),
+        ( 'Custom', 'Maßgeschneidert', 'Custom', 'Personalizado', 'Personalizadas', 'Произвольный' ),
+        ( 'Danemark', 'Dänemark', 'Denmark', 'Dinamarca', 'Dinamarca', 'Дания' ),
+        ( 'Espagne', 'Spanien', 'Spain', 'España', 'Espanha', 'Испания' ),
+        ( 'Europe', 'Europa', 'Europe', 'Europa', 'Europa', 'Европа' ),
+        ( 'Finlande', 'Finnland', 'Finland', 'Finlandia', 'Finlândia', 'Финляндия' ),
+        ( 'France', 'Frankreich', 'France', 'Francia', 'França', 'Франция' ),
+        ( 'Grèce', 'Griechenland', 'Greece', 'Grecia', 'Grécia', 'Греция' ),
+        ( 'Hongrie', 'Ungarn', 'Hungary', 'Hungría', 'Hungria', 'Венгрия' ),
+        ( 'Israel', 'Israel', 'Israel', 'Israel', 'Israel', 'Израиль' ),
+        ( 'Italie', 'Italien', 'Italy', 'Italia', 'Itália', 'Италия' ),
+        ( 'Japon', 'Japan', 'Japan', 'Japón', 'Japão', 'Япония' ),
+        ( 'Koweït', 'Kuwait', 'Kuwait', 'Kuwait', 'Kuweit', 'Кувейт' ),
+        ( 'Monde', 'World', 'World', 'Mundo', 'Mundo', 'Мир' ),
+        ( 'Moyen-Orient', 'Naher Osten', 'Middle East', 'Medio Oriente', 'Médio Oriente', 'Ближний Восток' ),
+        ( 'Norvège', 'Norwegen', 'Norway', 'Noruega', 'Noruega', 'Норвегия' ),
+        ( 'Nouvelle-Zélande', 'Neuseeland', 'New Zealand', 'Nueva Zelanda', 'Nova Zelândia', 'Новая Зеландия' ),
+        ( 'Océanie', 'Ozeanien', 'Oceania', 'Oceanía', 'Oceânia', 'Океания' ),
+        ( 'Pays-Bas', 'Niederlande', 'Netherlands', 'Holanda', 'Holanda', 'Нидерланды' ),
+        ( 'Pérou', 'Peru', 'Peru', 'Perú', 'Peru', 'Перу' ),
+        ( 'Pologne', 'Polen', 'Poland', 'Polonia', 'Polônia', 'Польша' ),
+        ( 'Portugal', 'Portugal', 'Portugal', 'Portugal', 'Portugal', 'Португалия' ),
+        ( 'République Tchèque', 'Tschechien', 'Czech republic', 'República Checa', 'República Checa', 'Чехия' ),
+        ( 'Royaume-Uni', 'Großbritannien', 'United Kingdom', 'Reino Unido', 'Reino Unido', 'Великобритания' ),
+        ( 'Russie', 'Russland', 'Russia', 'Rusia', 'Rússia', 'Россия' ),
+        ( 'Slovaquie', 'Slowakei', 'Slovakia', 'Eslovaquia', 'Eslováquia', 'Словакия' ),
+        ( 'Suede', 'Schweden', 'Sweden', 'Suecia', 'Suécia', 'Швеция' ),
+        ( 'Taiwan', 'Taiwan', 'Taiwan', 'Taiwan', 'Taiwan', 'Тайвань' ),
+        ( 'Turquie', 'Türkei', 'Turkey', 'Turquía', 'Turquia', 'Турция' ),
+        ( 'USA', 'USA', 'USA', 'EUA', 'EUA', 'США' ) );
 
 implementation
 

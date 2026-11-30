@@ -40,9 +40,9 @@ type
       FCrc32: string;
       FMd5: string;
       FSha1: string;
-      FKidGame: Integer;
-      FHidden: Integer;
-      FFavorite: Integer;
+      FKidGame: Boolean;
+      FHidden: Boolean;
+      FFavorite: Boolean;
       FIsOrphan: Boolean;
       FPhysicalRomPath: string;
       FPhysicalImagePath: string;
@@ -78,9 +78,9 @@ type
       property Crc32: string read FCrc32 write FCrc32;
       property Md5: string read FMd5 write FMd5;
       property Sha1: string read FSha1 write FSha1;
-      property KidGame: Integer read FKidGame write FKidGame;
-      property Hidden: Integer read FHidden write FHidden;
-      property Favorite: Integer read FFavorite write FFavorite;
+      property KidGame: Boolean read FKidGame write FKidGame;
+      property Hidden: Boolean read FHidden write FHidden;
+      property Favorite: Boolean read FFavorite write FFavorite;
       property IsOrphan: Boolean read FIsOrphan write FIsOrphan;
       property PhysicalRomPath: string read FPhysicalRomPath write FPhysicalRomPath;
       property PhysicalImagePath: string read FPhysicalImagePath write FPhysicalImagePath;
@@ -142,12 +142,9 @@ begin
    FRegion:= aRegion;
    FPlaycount:= aPlaycount;
    FLastplayed:= aLastplayed;
-   if ( aKidGame = Cst_True ) then FKidGame:= 1
-   else FKidGame:= 0;
-   if ( aHidden = Cst_True ) then FHidden:= 1
-   else FHidden:= 0;
-   if ( aFavorite = Cst_True ) then FFavorite:= 1
-   else FFavorite:= 0;
+   FKidGame:= ( aKidGame = Cst_True );
+   FHidden:= ( aHidden = Cst_True );
+   FFavorite:= ( aFavorite = Cst_True );
 end;
 
 //Function to retrieve the rom name with its extension

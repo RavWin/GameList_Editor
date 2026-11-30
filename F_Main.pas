@@ -103,6 +103,7 @@ type
       Mnu_Lang3: TMenuItem;
       Mnu_Lang4: TMenuItem;
       Mnu_Lang5: TMenuItem;
+      Mnu_Lang6: TMenuItem;
       Mnu_Help: TMenuItem;
       Mnu_About: TMenuItem;
       OpenFile: TOpenDialog;
@@ -179,13 +180,10 @@ type
     Lbl_Date: TLabel;
     Lbl_Players: TLabel;
     Lbl_Rating: TLabel;
-    Lbl_Hidden: TLabel;
-    Lbl_Favorite: TLabel;
     Lbl_Publisher: TLabel;
     Lbl_Developer: TLabel;
     Lbl_Genre: TLabel;
     Lbl_Description: TLabel;
-    Lbl_KidGame: TLabel;
     Mmo_Description: TMemo;
     Edt_Rating: TEdit;
     Edt_ReleaseDate: TEdit;
@@ -198,9 +196,6 @@ type
     Edt_Region: TEdit;
     Btn_MoreInfos: TButton;
     Btn_Delete: TButton;
-    Cbx_Hidden: TComboBox;
-    Cbx_Favorite: TComboBox;
-    Cbx_KidGame: TComboBox;
     Img_Logo: TImage;
     tsControls: TTabSheet;
     Btn_ChangeImage: TButton;
@@ -225,10 +220,9 @@ type
     leROMext: TLabeledEdit;
     mLog: TMemo;
     bAddToList: TButton;
-    cbSortList: TComboBox;
-    bFindDupes: TButton;
     pm_SaveGameList: TMenuItem;
     Mnu_AutoLoadOnStart: TMenuItem;
+    Mnu_LoadOnSelect: TMenuItem;
     pm_ScanForROMs: TMenuItem;
     pmPicture: TPopupMenu;
     pmVideo: TPopupMenu;
@@ -244,6 +238,10 @@ type
     aFindDuplicates: TAction;
     icSystems: TImageCollection;
     icDefault: TImageCollection;
+    cbSortList: TComboBox;
+    cbKidGame: TCheckBox;
+    cbHidden: TCheckBox;
+    cbFavourite: TCheckBox;
 
       procedure FormCreate(Sender: TObject);
       procedure FormDestroy(Sender: TObject);
@@ -314,8 +312,10 @@ type
     procedure bAddToListClick(Sender: TObject);
     procedure pm_RemoveFromListClick(Sender: TObject);
     procedure pm_FindStaleClick(Sender: TObject);
+    procedure pm_ScrapeMissingClick(Sender: TObject);
     procedure pm_SaveGameListClick(Sender: TObject);
     procedure Mnu_AutoLoadOnStartClick(Sender: TObject);
+    procedure Mnu_LoadOnSelectClick(Sender: TObject);
     procedure pm_ScanForROMsClick(Sender: TObject);
     procedure pmGameListPopup(Sender: TObject);
     procedure lbListRomsDrawItem(Control: TWinControl; Index: Integer;
@@ -331,6 +331,7 @@ type
     procedure Mnu_FileNameToGameNameClick(Sender: TObject);
     procedure pm_FindImageClick(Sender: TObject);
     procedure pm_FindVideoClick(Sender: TObject);
+    procedure pSystemControlsClick(Sender: TObject);
 
    private
 
@@ -354,6 +355,7 @@ type
       Wmp_Video: TWindowsMediaPlayer;
 
       FAutoLoadOnStart: Boolean; // Auto Load Last Root Folder on start
+      FLoadOnSelect: Boolean;    // Load a system's game list only when it is selected
 
       FPrevWinControl: TWinControl;
 
@@ -375,6 +377,7 @@ type
       procedure SaveToIni;
       procedure BuildSystemsList( aReload : Boolean = False );
       procedure LoadGamesList( const aSystem: string );
+      function EnsureSystemLoaded( const aFolder: string ): Boolean;
       procedure LoadGame( aGame: TGame );
       procedure ClearAllFields;
       procedure SaveBatchChangesToGamelist;
@@ -449,6 +452,7 @@ type
       function GetVideoFolderPath: string;
       function EnsureMediaFolder( const aFolderRel: string ): Boolean;
       procedure ScrapeAndApplySelectedGames;
+      procedure ScrapeMissingData;
       procedure FindImageInSubfolders;
       procedure FindVideoInSubfolders;
       procedure WMAutoLoad( var Msg: TMessage ); message WM_APP + 1;
@@ -682,6 +686,7 @@ begin
       FRootPath:= FileIni.ReadString( Cst_IniOptions, Cst_IniRootFolder, '');
       FSelectedSystem:= FileIni.ReadString( Cst_IniOptions, Cst_IniSystem, '');
       FAutoLoadOnStart := FileIni.ReadBool( Cst_IniOptions, Cst_IniAutoLoadOnStart, True);
+      FLoadOnSelect := FileIni.ReadBool( Cst_IniOptions, Cst_IniLoadOnSelect, False);
    finally
       FileIni.Free;
    end;
@@ -720,6 +725,7 @@ begin
       else FileIni.WriteString( Cst_IniOptions, Cst_IniProxyPort, FProxyPort );
       FileIni.WriteBool( Cst_IniOptions, Cst_IniProxyUse, FProxyUse);
       FileIni.WriteBool( Cst_IniOptions, Cst_IniAutoLoadOnStart, FAutoLoadOnStart);
+      FileIni.WriteBool( Cst_IniOptions, Cst_IniLoadOnSelect, FLoadOnSelect);
    finally
       FileIni.Free;
    end;
@@ -783,6 +789,7 @@ begin
    GSystemList:= TObjectDictionary<string, TObjectList<TGame>>.Create([doOwnsValues]);
    LoadFromIni;
    Mnu_AutoLoadOnStart.Checked := FAutoLoadOnStart;
+   Mnu_LoadOnSelect.Checked := FLoadOnSelect;
    TStyleManager.TrySetStyle( Cst_ThemeNameStr[GetThemeEnum( FThemeNumber )] );
    FPiLoadedOnce:= False;
    FGameListChanged:= False;
@@ -986,6 +993,8 @@ TmpList: TObjectList<TGame>;
 begin
    //reset the base path and the system logo to empty
    //FRootPath:= '';
+   _TotalGamesCount:= 0;
+   TmpList:= nil;
    Img_System.Picture.Graphic:= nil;
 
    //Clear the systems combobox
@@ -997,9 +1006,9 @@ begin
    Lbl_Filter.Enabled:= False;
    Lbl_NbGamesFound.Caption:= '';
    Btn_ChangeAll.Enabled:= False;
-   Cbx_KidGame.ItemIndex:= -1;
-   Cbx_Hidden.ItemIndex:= -1;
-   Cbx_Favorite.ItemIndex:= -1;
+   cbKidGame.Checked:= False;
+   cbHidden.Checked:= False;
+   cbFavourite.Checked:= False;
    Edt_Search.Text:= '';
 
    //Clear the global systems list (2nd open case)
@@ -1037,23 +1046,27 @@ begin
    end;
 
    //First pass: count the total number of games in all the
-   //valid gamelist.xml files to display an accurate progress bar
-   _TotalGamesCount:= 0;
-   while IsFound do begin
-      if ( (Info.Attr and faDirectory) <> 0 ) and
-         ( Info.Name[1] <> '.' ) and
-         ( FileExists( FRootPath + IncludeTrailingPathDelimiter( Info.Name ) +
-                       Cst_GameListFileName ) ) then
-         _TotalGamesCount:= _TotalGamesCount +
-                           CountGamesInFile( FRootPath + IncludeTrailingPathDelimiter( Info.Name ) +
-                                             Cst_GameListFileName );
-      IsFound:= ( FindNext(Info) = 0 );
+   //valid gamelist.xml files to display an accurate progress bar.
+   //When the "Load System on select" option is on we skip this pass
+   //because the game lists are not built at startup.
+   if not FLoadOnSelect then begin
+      _TotalGamesCount:= 0;
+      while IsFound do begin
+         if ( (Info.Attr and faDirectory) <> 0 ) and
+            ( Info.Name[1] <> '.' ) and
+            ( FileExists( FRootPath + IncludeTrailingPathDelimiter( Info.Name ) +
+                          Cst_GameListFileName ) ) then
+            _TotalGamesCount:= _TotalGamesCount +
+                              CountGamesInFile( FRootPath + IncludeTrailingPathDelimiter( Info.Name ) +
+                                                Cst_GameListFileName );
+         IsFound:= ( FindNext(Info) = 0 );
+      end;
+      FindClose(Info);
    end;
-   FindClose(Info);
 
    //Configure and display the progress bar for loading
    Screen.Cursor:= crHourGlass;
-   ProgressBar.Visible:= True;
+   ProgressBar.Visible:= not FLoadOnSelect;
    ProgressBar.Max:= _TotalGamesCount;
    ProgressBar.Position:= 0;
 
@@ -1066,7 +1079,7 @@ begin
    while IsFound do begin
 
       //If the found folder does not start with a . and contains
-      //a valid gamelist.xml file then we create the game list
+      //a valid gamelist.xml file then we add the system
       if ( (Info.Attr and faDirectory) <> 0 ) and
          ( Info.Name[1] <> '.' ) and
          ( FileExists( FRootPath + IncludeTrailingPathDelimiter( Info.Name ) +
@@ -1075,20 +1088,25 @@ begin
          //get the name of the current folder to build the paths
          FCurrentFolder:= IncludeTrailingPathDelimiter( Info.Name );
 
-         //Here we retrieve the path to the gamelist.xml file
-         _GameListPath:= FRootPath + FCurrentFolder + Cst_GameListFileName;
+         //If the "Load System on select" option is on we only register the
+         //system in the combobox; its game list is built when it is selected.
+         //Otherwise we build its game list now and store it in GSystemList.
+         if not FLoadOnSelect then begin
 
-         //Try to build the game list from the .xml
-         TmpList:= BuildGamesList( _GameListPath, True );
+            //Here we retrieve the path to the gamelist.xml file
+            _GameListPath:= FRootPath + FCurrentFolder + Cst_GameListFileName;
 
-         //If the list is not empty we process it, otherwise we skip it
-         if Assigned( TmpList ) then begin
+            //Try to build the game list from the .xml
+            TmpList:= BuildGamesList( _GameListPath, True );
 
-            //Build the game list of the system
-            //and add the system to the global systems list
-            GSystemList.Add( Info.Name, TmpList );
+            //If the list is not empty we register the system,
+            //otherwise we skip this folder
+            if Assigned( TmpList ) then
+               GSystemList.Add( Info.Name, TmpList );
+         end;
 
-            //Then add the system name to the combobox of found systems
+         //Add the system to the combobox of found systems
+         if FLoadOnSelect or Assigned( TmpList ) then begin
             _system:= TSystemKindObject.Create( Info.Name );
             if ( _system.FSystemKind = skOther ) then
                Cbx_Systems.Items.AddObject( Info.Name, _system )
@@ -1162,6 +1180,10 @@ begin
       Cbx_Filter.ItemIndex:= 0;
       Edt_Search.Enabled:= True;
       Lbl_Search.Enabled:= True;
+      //When the "Load System on select" option is on, the selected system is
+      //loaded on demand (its game list was not built during the startup scan).
+      if FLoadOnSelect then
+         EnsureSystemLoaded( getCurrentFolderName );
       LoadGamesList( getCurrentFolderName );
       Mnu_Reload.Enabled:= True;
 
@@ -1258,6 +1280,36 @@ begin
    Result:= _GameList;
 end;
 
+//Builds and registers the game list of a single system folder in GSystemList
+//if it is not loaded yet (used when the "Load System on select" option is on).
+//Returns True if the system is available (loaded) once the call has returned.
+function TFrm_Editor.EnsureSystemLoaded( const aFolder: string ): Boolean;
+var
+   _GameListPath: string;
+   _NewList: TObjectList<TGame>;
+begin
+   Result:= GSystemList.ContainsKey( aFolder );
+   if Result then Exit;
+
+   _GameListPath:= FRootPath + IncludeTrailingPathDelimiter( aFolder ) + Cst_GameListFileName;
+   if not FileExists( _GameListPath ) then Exit;
+
+   //Make sure the game objects are built with the paths of this system folder.
+   //GetPhysicalRomPath / GetPhysicalMediaPath rely on FCurrentFolder, which may
+   //still point at a previous folder when this runs during a lazy load.
+   FCurrentFolder:= IncludeTrailingPathDelimiter( aFolder );
+
+   Screen.Cursor:= crHourGlass;
+   try
+      _NewList:= BuildGamesList( _GameListPath, True );
+      if _NewList = nil then Exit;
+      GSystemList.Add( aFolder, _NewList );
+      Result:= True;
+   finally
+      Screen.Cursor:= crDefault;
+   end;
+end;
+
 //Counts the number of "game" nodes in a gamelist.xml without building objects
 //(used to size the progress bar when opening the folder)
 function TFrm_Editor.CountGamesInFile( const aPathToFile: string ): Integer;
@@ -1321,6 +1373,10 @@ begin
       FSelectedSystem:= getCurrentFolderName;
       EmptyScrapeFields;
       Edt_Search.Text:= '';
+      //When the "Load System on select" option is on, build the game list of
+      //the newly selected system on demand if it has not been loaded yet.
+      if FLoadOnSelect then
+         EnsureSystemLoaded( getCurrentFolderName );
       LoadGamesList( getCurrentFolderName );
    finally
       FChangingSystem:= False;
@@ -1346,9 +1402,6 @@ begin
    Lbl_Date.Enabled:= aValue;
    Lbl_Description.Enabled:= aValue;
    Lbl_Region.Enabled:= aValue;
-   Lbl_Hidden.Enabled:= aValue;
-   Lbl_Favorite.Enabled:= aValue;
-   Lbl_KidGame.Enabled:= aValue;
 
    Btn_ChangeImage.Enabled:= aValue;
    Btn_ChangeVideo.Enabled:= aValue;
@@ -1381,9 +1434,9 @@ begin
    Edt_RomPath.Enabled:= aValue;
    Mmo_Description.Enabled:= aValue;
 
-   Cbx_KidGame.Enabled:= aValue;
-   Cbx_Hidden.Enabled:= aValue;
-   Cbx_Favorite.Enabled:= aValue;
+   cbKidGame.Enabled:= aValue;
+   cbHidden.Enabled:= aValue;
+   cbFavourite.Enabled:= aValue;
    Chk_ListByRom.Enabled:= aValue;
    Chk_ManualCRC.Enabled:= Btn_Scrape.Enabled;
 
@@ -1422,9 +1475,9 @@ begin
                                not ( Edt_ReleaseDate.Text = '' ) or
                                not ( Mmo_Description.Text = '' ) or
                                not ( Edt_Region.Text = '' ) or
-                               not ( Cbx_KidGame.ItemIndex = -1 ) or
-                               not ( Cbx_Hidden.ItemIndex = -1 ) or
-                               not ( Cbx_Favorite.ItemIndex = -1 )
+                               not ( cbKidGame.State = cbGrayed ) or
+                               not ( cbHidden.State = cbGrayed ) or
+                               not ( cbFavourite.State = cbGrayed )
    else begin
      _Game:= ( lbListRoms.Items.Objects[lbListRoms.ItemIndex] as TGame );
      Btn_SaveChanges.Enabled:= not ( _Game.Name.Equals( Edt_Name.Text ) ) or
@@ -1436,9 +1489,9 @@ begin
                                not ( _Game.ReleaseDate.Equals( Edt_ReleaseDate.Text ) ) or
                                not ( _Game.Description.Equals( Mmo_Description.Text ) ) or
                                not ( _Game.Region.Equals( Edt_Region.Text ) ) or
-                               not ( _Game.KidGame = Cbx_KidGame.ItemIndex ) or
-                               not ( _Game.Hidden = Cbx_Hidden.ItemIndex ) or
-                               not ( _Game.Favorite = Cbx_Favorite.ItemIndex );
+                               not ( _Game.KidGame = cbKidGame.Checked ) or
+                               not ( _Game.Hidden = cbHidden.Checked ) or
+                               not ( _Game.Favorite = cbFavourite.Checked );
    end;
 
 end;
@@ -1667,9 +1720,9 @@ begin
             ( ( _FilterIndex = 8 ) and ( _TmpGame.Description.IsEmpty ) ) or
             ( ( _FilterIndex = 9 ) and ( _TmpGame.Genre.IsEmpty ) ) or
             ( ( _FilterIndex = 10 ) and ( _TmpGame.Region.IsEmpty ) ) or
-            ( ( _FilterIndex = 11 ) and ( _TmpGame.KidGame = 1 ) ) or
-            ( ( _FilterIndex = 12 ) and ( _TmpGame.Hidden = 1 ) ) or
-            ( ( _FilterIndex = 13 ) and ( _TmpGame.Favorite = 1 ) ) or
+            ( ( _FilterIndex = 11 ) and ( _TmpGame.KidGame ) ) or
+            ( ( _FilterIndex = 12 ) and ( _TmpGame.Hidden ) ) or
+            ( ( _FilterIndex = 13 ) and ( _TmpGame.Favorite ) ) or
             ( ( _FilterIndex = 14 ) and ( _TmpGame.IsOrphan ) ) or
             ( ( _FilterIndex = 15 ) and Assigned(_ReferenceGame) and (_TmpGame.Region = _ReferenceGame.Region) ) or
             ( ( _FilterIndex = 16 ) and Assigned(_ReferenceGame) and (_TmpGame.ReleaseDate = _ReferenceGame.ReleaseDate) ) or
@@ -1786,9 +1839,9 @@ begin
 
    Mmo_Description.Enabled:= True;
 
-   Cbx_KidGame.Enabled:= True;
-   Cbx_Hidden.Enabled:= True;
-   Cbx_Favorite.Enabled:= True;
+   cbKidGame.Enabled:= True;
+   cbHidden.Enabled:= True;
+   cbFavourite.Enabled:= True;
    Chk_ListByRom.Enabled:= aValue;
 
    Lbl_Name.Enabled:= aValue;
@@ -1797,9 +1850,6 @@ begin
    Lbl_Region.Enabled:= True;
    Lbl_Players.Enabled:= True;
    Lbl_Rating.Enabled:= True;
-   Lbl_KidGame.Enabled:= True;
-   Lbl_Hidden.Enabled:= True;
-   Lbl_Favorite.Enabled:= True;
    Lbl_Description.Enabled:= True;
    Lbl_Publisher.Enabled:= True;
 
@@ -1914,9 +1964,9 @@ begin
    Edt_Genre.Text:= aGame.Genre;
    Mmo_Description.Text:= aGame.Description;
    Edt_Region.Text:= aGame.Region;
-   Cbx_KidGame.ItemIndex:= aGame.KidGame;
-   Cbx_Hidden.ItemIndex:= aGame.Hidden;
-   Cbx_Favorite.ItemIndex:= aGame.Favorite;
+   cbKidGame.Checked:= aGame.KidGame;
+   cbHidden.Checked:= aGame.Hidden;
+   cbFavourite.Checked:= aGame.Favorite;
    Edt_RomPath.Text:= aGame.RomPath;
    Edt_ScrapeRomPath.Text:= aGame.RomPath;
 
@@ -2762,7 +2812,8 @@ var
    Region, Rating, Developer, Players,
    Description, Publisher, Date, Genre: string;
    _NodeAdded: Boolean;
-   _Index, ii, KidGame, Hidden, Favorite: Integer;
+   _Index, ii: Integer;
+   KidGame, Hidden, Favorite: Boolean;
 begin
    Screen.Cursor:= crHourGlass;
 
@@ -2790,9 +2841,9 @@ begin
       Publisher:= Edt_Publisher.Text;
       Description:= Mmo_Description.Text;
       Region:= Edt_Region.Text;
-      KidGame:= Cbx_KidGame.ItemIndex;
-      Hidden:= Cbx_Hidden.ItemIndex;
-      Favorite:= Cbx_Favorite.ItemIndex;
+      KidGame:= ( cbKidGame.State = cbChecked );
+      Hidden:= ( cbHidden.State = cbChecked );
+      Favorite:= ( cbFavourite.State = cbChecked );
 
       //loop over the selected games
       for ii:= 0 to Pred( lbListRoms.Items.Count ) do begin
@@ -2888,33 +2939,33 @@ begin
             _Game.Region:= Region;
           end;
 
-          if (KidGame <> -1) and not ( _Game.KidGame = KidGame ) then begin
+          if ( cbKidGame.State <> cbGrayed ) and not ( _Game.KidGame = KidGame ) then begin
             if not ( NodeExists( _Node, Cst_KidGame ) ) then begin
                _Node.AddChild( Cst_KidGame );
                _NodeAdded:= True;
             end;
-            if ( Cbx_KidGame.ItemIndex = 0 ) then _Node.ChildNodes.Nodes[Cst_KidGame].Text:= Cst_False
-            else _Node.ChildNodes.Nodes[Cst_KidGame].Text:= Cst_True;
+            if KidGame then _Node.ChildNodes.Nodes[Cst_KidGame].Text:= Cst_True
+            else _Node.ChildNodes.Nodes[Cst_KidGame].Text:= Cst_False;
             _Game.KidGame:= KidGame;
           end;
 
-          if (Hidden <> -1) and not ( _Game.Hidden = Hidden ) then begin
+          if ( cbHidden.State <> cbGrayed ) and not ( _Game.Hidden = Hidden ) then begin
             if not ( NodeExists( _Node, Cst_Hidden ) ) then begin
                _Node.AddChild( Cst_Hidden );
                _NodeAdded:= True;
             end;
-            if ( Cbx_Hidden.ItemIndex = 0 ) then _Node.ChildNodes.Nodes[Cst_Hidden].Text:= Cst_False
-            else _Node.ChildNodes.Nodes[Cst_Hidden].Text:= Cst_True;
+            if Hidden then _Node.ChildNodes.Nodes[Cst_Hidden].Text:= Cst_True
+            else _Node.ChildNodes.Nodes[Cst_Hidden].Text:= Cst_False;
             _Game.Hidden:= Hidden;
           end;
 
-          if (Favorite <> -1) and not ( _Game.Favorite = Favorite ) then begin
+          if ( cbFavourite.State <> cbGrayed ) and not ( _Game.Favorite = Favorite ) then begin
             if not ( NodeExists( _Node, Cst_Favorite ) ) then begin
                _Node.AddChild( Cst_Favorite );
                _NodeAdded:= True;
             end;
-            if ( Cbx_Favorite.ItemIndex = 0 ) then _Node.ChildNodes.Nodes[Cst_Favorite].Text:= Cst_False
-            else _Node.ChildNodes.Nodes[Cst_Favorite].Text:= Cst_True;
+            if Favorite then _Node.ChildNodes.Nodes[Cst_Favorite].Text:= Cst_True
+            else _Node.ChildNodes.Nodes[Cst_Favorite].Text:= Cst_False;
             _Game.Favorite:= Favorite;
           end;
 
@@ -3130,34 +3181,34 @@ begin
          end;
 
          if not aScrape then begin
-            if not ( _Game.KidGame = Cbx_KidGame.ItemIndex ) then begin
+            if not ( _Game.KidGame = cbKidGame.Checked ) then begin
                if not ( NodeExists( _Node, Cst_KidGame ) ) then begin
                   _Node.AddChild( Cst_KidGame );
                   _NodeAdded:= True;
                end;
-               if ( Cbx_KidGame.ItemIndex = 0 ) then _Node.ChildNodes.Nodes[Cst_KidGame].Text:= Cst_False
-               else _Node.ChildNodes.Nodes[Cst_KidGame].Text:= Cst_True;
-               _Game.KidGame:= Cbx_KidGame.ItemIndex;
+               if cbKidGame.Checked then _Node.ChildNodes.Nodes[Cst_KidGame].Text:= Cst_True
+               else _Node.ChildNodes.Nodes[Cst_KidGame].Text:= Cst_False;
+               _Game.KidGame:= cbKidGame.Checked;
             end;
 
-            if not ( _Game.Hidden = Cbx_Hidden.ItemIndex ) then begin
+            if not ( _Game.Hidden = cbHidden.Checked ) then begin
                if not ( NodeExists( _Node, Cst_Hidden ) ) then begin
                   _Node.AddChild( Cst_Hidden );
                   _NodeAdded:= True;
                end;
-               if ( Cbx_Hidden.ItemIndex = 0 ) then _Node.ChildNodes.Nodes[Cst_Hidden].Text:= Cst_False
-               else _Node.ChildNodes.Nodes[Cst_Hidden].Text:= Cst_True;
-               _Game.Hidden:= Cbx_Hidden.ItemIndex;
+               if cbHidden.Checked then _Node.ChildNodes.Nodes[Cst_Hidden].Text:= Cst_True
+               else _Node.ChildNodes.Nodes[Cst_Hidden].Text:= Cst_False;
+               _Game.Hidden:= cbHidden.Checked;
             end;
 
-            if not ( _Game.Favorite = Cbx_Favorite.ItemIndex ) then begin
+            if not ( _Game.Favorite = cbFavourite.Checked ) then begin
                if not ( NodeExists( _Node, Cst_Favorite ) ) then begin
                   _Node.AddChild( Cst_Favorite );
                   _NodeAdded:= True;
                end;
-               if ( Cbx_Favorite.ItemIndex = 0 ) then _Node.ChildNodes.Nodes[Cst_Favorite].Text:= Cst_False
-               else _Node.ChildNodes.Nodes[Cst_Favorite].Text:= Cst_True;
-               _Game.Favorite:= Cbx_Favorite.ItemIndex;
+               if cbFavourite.Checked then _Node.ChildNodes.Nodes[Cst_Favorite].Text:= Cst_True
+               else _Node.ChildNodes.Nodes[Cst_Favorite].Text:= Cst_False;
+               _Game.Favorite:= cbFavourite.Checked;
             end;
          end;
       end;
@@ -3439,6 +3490,11 @@ begin
   LoadGamesList( getCurrentFolderName );  
 end;
 
+procedure TFrm_Editor.pSystemControlsClick(Sender: TObject);
+begin
+
+end;
+
 //Updates the state of the media controls context menu before displaying
 procedure TFrm_Editor.pmPicturePopup(Sender: TObject);
 begin
@@ -3550,7 +3606,7 @@ begin
             if ( _Node.ChildNodes.Nodes[Cst_Path].Text = _Game.RomPath ) then Break;
             _Node:= _Node.NextSibling;
          end;
-         if not Assigned( _Node ) then begin
+if not Assigned( _Node ) then begin
             XMLDoc.Active:= False;
             ProgressBarScrape.Position:= ProgressBarScrape.Position + 1;
             Continue;
@@ -3652,6 +3708,309 @@ end;
 
    MyMessageDlg( Format( Rst_ScrapeBatchDone, [ _Applied ] ), mtInformation,
                  [mbOK], [Rst_Ok], Rst_Info );
+end;
+
+//Scrapes, for every selected game, only the missing data: text info
+//(name/description/region/genre/...), the picture and the video (the latter
+//only when "scrape video" is enabled on the Scrape tab). Existing data is left
+//untouched. Shows a progress bar at the bottom and a summary at the end.
+procedure TFrm_Editor.ScrapeMissingData;
+var
+   _Game: TGame;
+   _Node: IXMLNode;
+   _GameListPath, _ImageLink, _ImageFolder, _Ext, _PhysPath: string;
+   _NodeAdded, _NeedInfo, _NeedPic, _NeedVid, _ChangedAny, _IsFileNameName: Boolean;
+   _Processed, _Skipped, _NotFound, _InfoApplied, _InfoNotFound, _PicApplied, _PicNotFound,
+   _VidApplied, _VidNotFound, ii: Integer;
+   _BestPic: TMediaInfo;
+   _PreviewImg: TImage;
+   _Name, _Desc, _Region, _Genre, _Publisher, _Developer,
+   _Players, _Rating, _Date: string;
+begin
+   if lbListRoms.SelCount < 1 then Exit;
+
+   _Processed:= 0; _Skipped:= 0; _NotFound:= 0;
+   _InfoApplied:= 0; _InfoNotFound:= 0;
+   _PicApplied:= 0; _PicNotFound:= 0; _VidApplied:= 0; _VidNotFound:= 0;
+
+   Screen.Cursor:= crHourGlass;
+   FSuppressDialogs:= True;
+   //Switch to the Scrape tab so the user can watch the per-game scrape results.
+   Pgc_Editor.ActivePage:= Tbs_Scrape;
+   ProgressBarScrape.Visible:= True;
+   ProgressBarScrape.Position:= 0;
+   ProgressBarScrape.Max:= lbListRoms.SelCount;
+
+   try
+      for ii:= 0 to Pred( lbListRoms.Items.Count ) do begin
+         if not lbListRoms.Selected[ii] then Continue;
+         Inc( _Processed );
+
+         _Game:= ( lbListRoms.Items.Objects[ii] as TGame );
+         if _Game = nil then begin
+            ProgressBarScrape.Position:= ProgressBarScrape.Position + 1;
+            Continue;
+         end;
+
+         //The name matches the file name -> it is temporary, so we scrape.
+         //If the name differs from the file name (already edited) AND the game
+         //already has a description and a picture, it is considered already
+         //scraped and is skipped without a network request.
+         _IsFileNameName:= _Game.Name.Equals( _Game.RomNameWoExt );
+         if ( not _IsFileNameName ) and ( not _Game.Description.IsEmpty ) and
+            ( not _Game.ImagePath.IsEmpty ) then begin
+            Inc( _Skipped );
+            mLog.Lines.Add( 'Skipped (already scraped): ' + _Game.Name );
+            ProgressBarScrape.Position:= ProgressBarScrape.Position + 1;
+            Continue;
+         end;
+
+         mLog.Lines.Add( 'Scraping: ' + _Game.Name );
+         //Show the current game's file on the Scrape tab (the per-game display
+         //handler is not invoked during a batch, so set it explicitly).
+         Edt_ScrapeRomPath.Text:= _Game.RomPath;
+
+         //When we reach this point a request is needed, so the text info is
+         //always applied: the name from the file may be temporary/incorrect,
+         //and the other fields are replaced by the scraper's data.
+         _NeedInfo:= True;
+         _NeedPic:= _Game.ImagePath.IsEmpty;
+         _NeedVid:= Chk_ScrapeVideo.Checked and _Game.VideoPath.IsEmpty;
+
+         //reset per-game scrape data
+         FScrapedGame:= _Game;
+         FInfosList.Clear;
+         FPictureLinks.Clear;
+         FImgList.Clear;
+         FVideoScrapeLink:= '';
+
+         if not GetGameXml( GetCurrentSystemId, _Game ) then begin
+            ProgressBarScrape.Position:= ProgressBarScrape.Position + 1;
+            Continue;
+         end;
+
+         ParseXml;
+
+         //Screenscraper marks an unrecognized game with a synthetic name. When
+         //present the game was NOT found, so we apply none of the scraped data
+         //(neither text nor image/video) and move on to the next game.
+         if _NeedInfo and ( FInfosList.Count > 0 ) then begin
+            FillFields;
+            if Pos( Cst_ScrapeNotFoundMarker, Edt_ScrapeName.Text ) > 0 then begin
+               Inc( _NotFound );
+               mLog.Lines.Add( 'Not found: ' + _Game.Name );
+               ProgressBarScrape.Position:= ProgressBarScrape.Position + 1;
+               Continue;
+            end;
+         end;
+
+         if _NeedInfo then begin
+            if FInfosList.Count = 0 then
+               Inc( _InfoNotFound )
+            else begin
+               _Name:= Edt_ScrapeName.Text;
+               _Desc:= Mmo_ScrapeDescription.Text;
+               _Region:= Edt_ScrapeRegion.Text;
+               _Genre:= Edt_ScrapeGenre.Text;
+               _Publisher:= Edt_ScrapePublisher.Text;
+               _Developer:= Edt_ScrapeDeveloper.Text;
+               _Players:= Edt_ScrapePlayers.Text;
+               _Rating:= Edt_ScrapeRating.Text;
+               _Date:= Edt_ScrapeDate.Text;
+            end;
+         end;
+
+         _BestPic:= nil;
+         if _NeedPic and ( FPictureLinks.Count > 0 ) then
+            _BestPic:= FPictureLinks[0];
+
+         //Download the picture once (it is both shown as a preview on the Scrape
+         //tab and saved to disk). _PhysPath/_ImageLink are reused by the apply step.
+         _PhysPath:= '';
+         _ImageLink:= '';
+         if _NeedPic and Assigned( _BestPic ) then begin
+            _ImageFolder:= GetImageFolderPath;
+            if EnsureMediaFolder( _ImageFolder ) then begin
+               _Ext:= _BestPic.FileExt;
+               if _Ext.IsEmpty then _Ext:= Cst_PngExt;
+               if ( _Ext[1] <> '.' ) then _Ext:= '.' + _Ext;
+               _PhysPath:= FRootPath + FCurrentFolder +
+                           StringReplace( _ImageFolder, '/', '\', [rfReplaceAll] ) +
+                           '\' + _Game.RomNameWoExt + _Ext;
+               SaveLinkToFile( _BestPic.FileLink, _PhysPath );
+               if FileExists( _PhysPath ) then
+                  _ImageLink:= _ImageFolder + _Game.RomNameWoExt + _Ext;
+            end;
+         end;
+
+         //Show the current game's scraped data (text + picture) on the Scrape tab.
+         FImgList.Clear;
+         if ( not _PhysPath.IsEmpty ) and FileExists( _PhysPath ) then begin
+            _PreviewImg:= nil;
+            try
+               _PreviewImg:= TImage.Create( nil );
+               _PreviewImg.Picture.LoadFromFile( _PhysPath );
+               _PreviewImg.AutoSize:= True;
+               _PreviewImg.Proportional:= True;
+               _PreviewImg.Center:= True;
+               _PreviewImg.Visible:= False;
+               FImgList.Add( _PreviewImg );
+            except
+               on E: Exception do _PreviewImg.Free;
+            end;
+         end;
+         DisplayPictures;
+         Application.ProcessMessages;
+
+         _GameListPath:= FRootPath + FCurrentFolder + Cst_GameListFileName;
+         XMLDoc.LoadFromFile( _GameListPath );
+         _Node:= XMLDoc.DocumentElement.ChildNodes.FindNode( Cst_Game );
+         while Assigned( _Node ) do begin
+            if ( _Node.ChildNodes.Nodes[Cst_Path].Text = _Game.RomPath ) then Break;
+            _Node:= _Node.NextSibling;
+         end;
+         if not Assigned( _Node ) then begin
+            XMLDoc.Active:= False;
+            ProgressBarScrape.Position:= ProgressBarScrape.Position + 1;
+            Continue;
+         end;
+
+         _NodeAdded:= False;
+         _ChangedAny:= False;
+
+         //apply the scraped text info (always replaced, not only when empty)
+         if _NeedInfo and ( FInfosList.Count > 0 ) then begin
+            if ( not _Name.IsEmpty ) then begin
+               if not Assigned( _Node.ChildNodes.FindNode( Cst_Name ) ) then begin
+                  _Node.AddChild( Cst_Name ); _NodeAdded:= True;
+               end;
+_Node.ChildNodes.Nodes[Cst_Name].Text:= _Name;
+                if not _Game.Name.Equals( _Name ) then
+                   mLog.Lines.Add( 'Name: ' + _Game.Name + ' -> ' + _Name );
+                _Game.Name:= _Name; _ChangedAny:= True;
+            end;
+            if ( not _Desc.IsEmpty ) then begin
+               if not Assigned( _Node.ChildNodes.FindNode( Cst_Description ) ) then begin
+                  _Node.AddChild( Cst_Description ); _NodeAdded:= True;
+               end;
+               _Node.ChildNodes.Nodes[Cst_Description].Text:= _Desc;
+               _Game.Description:= _Desc; _ChangedAny:= True;
+            end;
+            if ( not _Region.IsEmpty ) then begin
+               if not Assigned( _Node.ChildNodes.FindNode( Cst_Region ) ) then begin
+                  _Node.AddChild( Cst_Region ); _NodeAdded:= True;
+               end;
+               _Node.ChildNodes.Nodes[Cst_Region].Text:= _Region;
+               _Game.Region:= _Region; _ChangedAny:= True;
+            end;
+            if ( not _Genre.IsEmpty ) then begin
+               if not Assigned( _Node.ChildNodes.FindNode( Cst_Genre ) ) then begin
+                  _Node.AddChild( Cst_Genre ); _NodeAdded:= True;
+               end;
+               _Node.ChildNodes.Nodes[Cst_Genre].Text:= _Genre;
+               _Game.Genre:= _Genre; _ChangedAny:= True;
+            end;
+            if ( not _Publisher.IsEmpty ) then begin
+               if not Assigned( _Node.ChildNodes.FindNode( Cst_Publisher ) ) then begin
+                  _Node.AddChild( Cst_Publisher ); _NodeAdded:= True;
+               end;
+               _Node.ChildNodes.Nodes[Cst_Publisher].Text:= _Publisher;
+               _Game.Publisher:= _Publisher; _ChangedAny:= True;
+            end;
+            if ( not _Developer.IsEmpty ) then begin
+               if not Assigned( _Node.ChildNodes.FindNode( Cst_Developer ) ) then begin
+                  _Node.AddChild( Cst_Developer ); _NodeAdded:= True;
+               end;
+               _Node.ChildNodes.Nodes[Cst_Developer].Text:= _Developer;
+               _Game.Developer:= _Developer; _ChangedAny:= True;
+            end;
+            if ( not _Players.IsEmpty ) then begin
+               if not Assigned( _Node.ChildNodes.FindNode( Cst_Players ) ) then begin
+                  _Node.AddChild( Cst_Players ); _NodeAdded:= True;
+               end;
+               _Node.ChildNodes.Nodes[Cst_Players].Text:= _Players;
+               _Game.Players:= _Players; _ChangedAny:= True;
+            end;
+            if ( not _Rating.IsEmpty ) then begin
+               if not Assigned( _Node.ChildNodes.FindNode( Cst_Rating ) ) then begin
+                  _Node.AddChild( Cst_Rating ); _NodeAdded:= True;
+               end;
+               _Node.ChildNodes.Nodes[Cst_Rating].Text:= _Rating;
+               _Game.Rating:= _Rating; _ChangedAny:= True;
+            end;
+            if ( not _Date.IsEmpty ) then begin
+               if not Assigned( _Node.ChildNodes.FindNode( Cst_ReleaseDate ) ) then begin
+                  _Node.AddChild( Cst_ReleaseDate ); _NodeAdded:= True;
+               end;
+               _Node.ChildNodes.Nodes[Cst_ReleaseDate].Text:= FormatDateFromString( _Date, True );
+               _Game.ReleaseDate:= _Date; _ChangedAny:= True;
+            end;
+            if _ChangedAny then Inc( _InfoApplied );
+         end;
+
+         //apply the (already downloaded) missing picture
+         if _NeedPic and ( not _PhysPath.IsEmpty ) and FileExists( _PhysPath ) then begin
+            if not Assigned( _Node.ChildNodes.FindNode( Cst_ImageLink ) ) then begin
+               _Node.AddChild( Cst_ImageLink ); _NodeAdded:= True;
+            end;
+            _Node.ChildNodes.Nodes[Cst_ImageLink].Text:= _ImageLink;
+            _Game.ImagePath:= _ImageLink;
+            _Game.PhysicalImagePath:= GetPhysicalMediaPath( _ImageLink );
+            _ChangedAny:= True;
+            Inc( _PicApplied );
+         end else if _NeedPic then
+            Inc( _PicNotFound );
+
+         //download and apply the missing video
+         if _NeedVid and ( FVideoScrapeLink <> '' ) then begin
+            _ImageFolder:= GetVideoFolderPath;
+            if EnsureMediaFolder( _ImageFolder ) then begin
+               _PhysPath:= FRootPath + FCurrentFolder +
+                           StringReplace( _ImageFolder, '/', '\', [rfReplaceAll] ) +
+                           '\' + _Game.RomNameWoExt + Cst_VideoSuffixMp4;
+               SaveLinkToFile( FVideoScrapeLink, _PhysPath );
+               if FileExists( _PhysPath ) then begin
+                  _ImageLink:= _ImageFolder + _Game.RomNameWoExt + Cst_VideoSuffixMp4;
+                  if not Assigned( _Node.ChildNodes.FindNode( Cst_VideoLink ) ) then begin
+                     _Node.AddChild( Cst_VideoLink ); _NodeAdded:= True;
+                  end;
+                  _Node.ChildNodes.Nodes[Cst_VideoLink].Text:= _ImageLink;
+                  _Game.VideoPath:= _ImageLink;
+                  _Game.PhysicalVideoPath:= GetPhysicalMediaPath( _ImageLink );
+                  _ChangedAny:= True;
+                  Inc( _VidApplied );
+               end else Inc( _VidNotFound );
+            end else Inc( _VidNotFound );
+         end else if _NeedVid then
+            Inc( _VidNotFound );
+
+         if _ChangedAny or _NodeAdded then begin
+            if _NodeAdded then
+               XMLDoc.XML.Text:= Xml.Xmldoc.FormatXMLData( XMLDoc.XML.Text );
+            XMLDoc.Active:= True;
+            XMLDoc.SaveToFile( _GameListPath );
+            FGameListChanged:= True;
+         end;
+         XMLDoc.Active:= False;
+
+         ProgressBarScrape.Position:= ProgressBarScrape.Position + 1;
+         Application.ProcessMessages;
+      end;
+   finally
+      FSuppressDialogs:= False;
+      ProgressBarScrape.Visible:= False;
+      Screen.Cursor:= crDefault;
+   end;
+
+   if FGameListChanged then
+      LoadGamesList( getCurrentFolderName );
+
+   Pgc_Editor.ActivePage:= Tbs_Main;
+
+   MyMessageDlg( Format( Rst_ScrapeMissingDone,
+      [ _Processed, _Skipped, _NotFound, _InfoApplied, _InfoNotFound,
+        _PicApplied, _PicNotFound, _VidApplied, _VidNotFound ] ),
+      mtInformation, [mbOK], [Rst_Ok], Rst_Info );
 end;
 
 //Searches the whole system folder (and its subfolders) for an image file whose
@@ -3979,7 +4338,7 @@ begin
             end;
             if aValue then _Node.ChildNodes.Nodes[Cst_Favorite].Text:= Cst_True
             else _Node.ChildNodes.Nodes[Cst_Favorite].Text:= Cst_False;
-            _Game.Favorite:= Ord( aValue );
+            _Game.Favorite:= aValue;
          end else begin
             if not ( NodeExists( _Node, Cst_Hidden ) ) then begin
                _Node.AddChild( Cst_Hidden );
@@ -3987,7 +4346,7 @@ begin
             end;
             if aValue then _Node.ChildNodes.Nodes[Cst_Hidden].Text:= Cst_True
             else _Node.ChildNodes.Nodes[Cst_Hidden].Text:= Cst_False;
-            _Game.Hidden:= Ord( aValue );
+            _Game.Hidden:= aValue;
          end;
 
          ProgressBar.Position:= ProgressBar.Position + 1;
@@ -4258,9 +4617,9 @@ begin
    Edt_RomPath.Text:= '';
    Mmo_Description.Text:= '';
    Img_Game.Picture.Graphic:= nil;
-   Cbx_KidGame.ItemIndex:= -1;
-   Cbx_Hidden.ItemIndex:= -1;
-   Cbx_Favorite.ItemIndex:= -1;
+   cbKidGame.State:= cbGrayed;
+   cbHidden.State:= cbGrayed;
+   cbFavourite.State:= cbGrayed;
 
    //re-enable the events on the fields
    FIsLoading:= False;
@@ -4322,6 +4681,14 @@ procedure TFrm_Editor.Mnu_AutoLoadOnStartClick(Sender: TObject);
 begin
   Mnu_AutoLoadOnStart.Checked := not Mnu_AutoLoadOnStart.Checked;
   FAutoLoadOnStart := Mnu_AutoLoadOnStart.Checked;
+end;
+
+//On clicking the Load System on select menu item: toggles the option that
+//defers loading each system's game list until it is selected in the combobox
+procedure TFrm_Editor.Mnu_LoadOnSelectClick(Sender: TObject);
+begin
+  Mnu_LoadOnSelect.Checked := not Mnu_LoadOnSelect.Checked;
+  FLoadOnSelect := Mnu_LoadOnSelect.Checked;
 end;
 
 //On clicking the Del Without Prompt menu item
@@ -4729,6 +5096,14 @@ begin
       FMenuSourceList:= nil;
 end;
 
+//Context menu item: scrapes, for every selected game, only the data that is
+//missing (name/description and other text info, picture, and video when the
+//"scrape video" option is enabled on the Scrape tab).
+procedure TFrm_Editor.pm_ScrapeMissingClick(Sender: TObject);
+begin
+   ScrapeMissingData;
+end;
+
 procedure TFrm_Editor.RemoveRegionFromGameName( aGame: TGame; aStartPos: Integer );
 var
    _Node: IXMLNode;
@@ -4781,20 +5156,21 @@ end;
 //Language selection
 procedure TFrm_Editor.Mnu_LangClick(Sender: TObject);
 var
-   index, index2, index3, index4: Integer;
+   index: Integer;
+   aKidGame, aHidden, aFavourite: Boolean;
    _TmpList: TObjectList<TGame>;
 begin
    index:= Cbx_Filter.ItemIndex;
-   index2:= Cbx_Hidden.ItemIndex;
-   index3:= Cbx_Favorite.ItemIndex;
-   index4:= Cbx_KidGame.ItemIndex;
+   aFavourite:= cbFavourite.Checked;
+   aHidden:= cbHidden.Checked;
+   aKidGame:= cbKidGame.Checked;
    UseLanguage( Cst_LangNameStr[GetLangEnum( ( Sender as TMenuItem).Tag )] );
    FLanguage:= ( Sender as TMenuItem ).Tag;
    RetranslateComponent( Self );
    Cbx_Filter.ItemIndex:= index;
-   Cbx_Hidden.ItemIndex:= index2;
-   Cbx_Favorite.ItemIndex:= index3;
-   Cbx_KidGame.ItemIndex:= index4;
+   cbHidden.Checked:= aHidden;
+   cbFavourite.Checked:= aFavourite;
+   cbKidGame.Checked:= aKidGame;
 
    //Show the number of found games
    //I am forced to redo this here otherwise the label stays in the old language
@@ -5112,6 +5488,7 @@ procedure TFrm_Editor.ParseXml;
          lnSpanish:       if ( aRegion = 'sp' ) then Result:= 80;
          lnPortuguese_BR: if ( aRegion = 'br' ) then Result:= 80;
          lnEnglish:       if ( ( aRegion = 'uk' ) or ( aRegion = 'us' ) ) then Result:= 80;
+         lnRussian:       if ( aRegion = 'ru' ) then Result:= 80;
       end;
       //an empty region is the least preferred
       if ( aRegion = '' ) then Result:= 10;
@@ -5444,6 +5821,7 @@ begin
       Dict:= ( FInfosList.Objects[2] as TDictionary<string, string> );
       if Dict.TryGetValue( LangStr, TmpStr ) or
          Dict.TryGetValue( Cst_LangNameStr[lnEnglish], TmpStr ) or
+         Dict.TryGetValue( Cst_LangNameStr[lnRussian], TmpStr ) or
          Dict.TryGetValue( Cst_LangNameStr[lnGerman], TmpStr ) or
          Dict.TryGetValue( Cst_LangNameStr[lnSpanish], TmpStr ) or
          Dict.TryGetValue( Copy( Cst_LangNameStr[lnPortuguese_BR], 1, 2 ), TmpStr ) then
@@ -5472,6 +5850,7 @@ begin
          Inc( Count );
          if ( Item.Value.TryGetValue( LangStr, TmpStr ) ) or
             ( Item.Value.TryGetValue( Cst_LangNameStr[lnEnglish], TmpStr ) ) or
+            ( Item.Value.TryGetValue( Cst_LangNameStr[lnRussian], TmpStr ) ) or
             ( Item.Value.TryGetValue( Cst_LangNameStr[lnGerman], TmpStr ) ) or
             ( Item.Value.TryGetValue( Cst_LangNameStr[lnSpanish], TmpStr ) ) or
             ( Item.Value.TryGetValue( Copy( Cst_LangNameStr[lnPortuguese_BR], 1, 2 ), TmpStr ) ) then
@@ -5497,13 +5876,68 @@ end;
 
 procedure TFrm_Editor.FindGameRoms(const aSystem: string);
 
-  function FindFiles(const Path, Mask: string): TStringList;
+  procedure ScanFolder(const Root, Path, Mask: string; Results: TStringList; UniqueFiles: TDictionary<string, Boolean>);
   var
     Masks: TArray<string>;
     CurrentMask: string;
     SearchRec: TSearchRec;
     FullPath: string;
+    RelPath: string;
     Found: Integer;
+  begin
+    Masks := Mask.Split([';'], TStringSplitOptions.ExcludeEmpty);
+
+    for CurrentMask in Masks do
+    begin
+      // ������ ������ �� ��������� �����
+      Found := FindFirst(IncludeTrailingPathDelimiter(Path) + CurrentMask, faAnyFile, SearchRec);
+      try
+        while Found = 0 do
+        begin
+          if (SearchRec.Name <> '.') and
+             (SearchRec.Name <> '..') and
+             ((SearchRec.Attr and faDirectory) = 0) then
+          begin
+            FullPath := IncludeTrailingPathDelimiter(Path) + SearchRec.Name;
+
+            // ��������� ������ ���������� �����
+            if not UniqueFiles.ContainsKey(FullPath) then
+            begin
+              // ������������ ������� ��� ������: ������ ����������� ����������
+              // � �������� ��������� ����� (����� ��������� ������ � gamelist.xml)
+              RelPath := FullPath;
+              if Copy(RelPath, 1, Length(Root)) = Root then
+                Delete(RelPath, 1, Length(Root));
+              RelPath := StringReplace( RelPath, '\', '/', [rfReplaceAll]);
+              Results.Add( RelPath );
+              UniqueFiles.Add(FullPath, True);
+            end;
+          end;
+          Found := FindNext(SearchRec);
+        end;
+      finally
+        FindClose(SearchRec);
+      end;
+    end;
+
+    // ���������� ��������� ��� ������ � ���������� ���������
+    Found := FindFirst(IncludeTrailingPathDelimiter(Path) + '*', faDirectory, SearchRec);
+    try
+      while Found = 0 do
+      begin
+        if (SearchRec.Name <> '.') and
+           (SearchRec.Name <> '..') and
+           ((SearchRec.Attr and faDirectory) <> 0) then
+          ScanFolder( Root, IncludeTrailingPathDelimiter(Path) + SearchRec.Name, Mask, Results, UniqueFiles );
+        Found := FindNext(SearchRec);
+      end;
+    finally
+      FindClose(SearchRec);
+    end;
+  end;
+
+  function FindFiles(const Path, Mask: string): TStringList;
+  var
     UniqueFiles: TDictionary<string, Boolean>;
   begin
     Result := TStringList.Create;
@@ -5511,36 +5945,7 @@ procedure TFrm_Editor.FindGameRoms(const aSystem: string);
 
     UniqueFiles := TDictionary<string, Boolean>.Create;
     try
-      // ��������� ����������� ����� �� ��������� �����
-      Masks := Mask.Split([';'], TStringSplitOptions.ExcludeEmpty);
-
-      for CurrentMask in Masks do
-      begin
-        // �������� ����� �� ������� �����
-        Found := FindFirst(IncludeTrailingPathDelimiter(Path) + CurrentMask, faAnyFile, SearchRec);
-        try
-          while Found = 0 do
-          begin
-            // ���������� ��������� ����� � ����������
-            if (SearchRec.Name <> '.') and
-               (SearchRec.Name <> '..') and
-               ((SearchRec.Attr and faDirectory) = 0) then
-            begin
-              FullPath := IncludeTrailingPathDelimiter(Path) + SearchRec.Name;
-
-              // ��������� ������ ���������� �����
-              if not UniqueFiles.ContainsKey(FullPath) then
-              begin
-                Result.Add( ExtractFileName(FullPath));
-                UniqueFiles.Add(FullPath, True);
-              end;
-            end;
-            Found := FindNext(SearchRec);
-          end;
-        finally
-          FindClose(SearchRec);
-        end;
-      end;
+      ScanFolder( Path, Path, Mask, Result, UniqueFiles );
     finally
       UniqueFiles.Free;
     end;
@@ -5553,16 +5958,30 @@ var
   gamePath: String;
   romFiles : TStringList;
   gameList: TObjectList<TGame>;
+  ext: string;
 begin
   gamePath:=IncludeTrailingPathDelimiter( FRootPath + aSystem );
+  GSystemList.TryGetValue( getCurrentFolderName, gameList );
   romFiles := FindFiles(gamePath, leROMext.Text);
   mLog.Lines.Add(IntToStr(romFiles.Count) +' files found');
 
-  GSystemList.TryGetValue( getCurrentFolderName, gameList );
+  //If the manual mask found nothing but the system already has games,
+  //infer the ROM extension from an existing game and scan again.
+  //This makes "scan for ROMs" work for systems whose ROMs use an
+  //extension that is not in the default mask (e.g. sfc -> .smc).
+  if ( romFiles.Count = 0 ) and ( gameList <> nil ) and ( gameList.Count > 0 ) then begin
+    ext:= ExtractFileExt( gameList[0].RomName );
+    if not ext.IsEmpty then begin
+      romFiles.Free;
+      romFiles := FindFiles(gamePath, '*' + ext);
+      mLog.Lines.Add('No files for mask "' + leROMext.Text + '"; scanning with "*' + ext + '" from the game list');
+      mLog.Lines.Add(IntToStr(romFiles.Count) +' files found');
+    end;
+  end;
 
   for game := 0 to Pred( gameList.Count ) do begin
     for rom := 0 to Pred( romFiles.Count ) do begin
-      if romFiles[rom] = ExtractFileName((gameList[game]).RomName) then begin
+      if ExtractFileName(romFiles[rom]) = ExtractFileName((gameList[game]).RomName) then begin
         mLog.Lines.Add({'G'+IntToStr(game) + '= R'+IntToStr(rom)+ ' '+}romFiles[rom]+' is '+ gameList[game].Name);
         romFiles.Delete(rom);
         break;
