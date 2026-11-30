@@ -3479,7 +3479,8 @@ begin
    Result:= True;
    if not FGameListChanged then Exit;
 
-   case MyMessageDlg( Rst_SaveChanges, mtConfirmation,
+   case MyMessageDlg( Rst_SaveChanges + sLineBreak + sLineBreak +
+                      'System: ' + getCurrentFolderName, mtConfirmation,
                       [mbYes, mbNo, mbCancel], [Rst_Yes, Rst_No, Rst_Cancel], Rst_Info ) of
       mrYes:
          begin
@@ -6275,11 +6276,14 @@ begin
   mLog.Lines.Add(IntToStr(romFiles.Count) +' files found');
 
   //If the manual mask found nothing but the system already has games,
-  //infer the ROM extension from an existing game and scan again.
+  //infer the ROM extension from the selected game and scan again.
   //This makes "scan for ROMs" work for systems whose ROMs use an
   //extension that is not in the default mask (e.g. sfc -> .smc).
   if ( romFiles.Count = 0 ) and ( gameList <> nil ) and ( gameList.Count > 0 ) then begin
-    ext:= ExtractFileExt( gameList[0].RomName );
+    if ( lbListRoms.ItemIndex >= 0 ) and ( lbListRoms.Items.Objects[lbListRoms.ItemIndex] is TGame ) then
+      ext:= ExtractFileExt( TGame( lbListRoms.Items.Objects[lbListRoms.ItemIndex] ).RomName )
+    else
+      ext:= ExtractFileExt( gameList[0].RomName );
     if not ext.IsEmpty then begin
       romFiles.Free;
       romFiles := FindFiles(gamePath, '*' + ext);
