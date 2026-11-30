@@ -2778,7 +2778,10 @@ begin
       SaveBatchChangesToGamelist()
    else
       SaveChangesToGamelist( False, False, False, True );
-      
+
+   //the save button writes the edits directly to disk, so there is nothing
+   //left to save in memory and the switch/close prompt must not appear
+   FGameListChanged:= False;
    Btn_SaveChanges.Enabled:= False;
 //   lbListRoms.SetFocus;
    if Assigned( FPrevWinControl ) then
@@ -3479,8 +3482,7 @@ begin
    Result:= True;
    if not FGameListChanged then Exit;
 
-   case MyMessageDlg( Rst_SaveChanges + sLineBreak + sLineBreak +
-                      'System: ' + getCurrentFolderName, mtConfirmation,
+   case MyMessageDlg( Format( Rst_SaveChanges, [FSelectedSystem] ), mtConfirmation,
                       [mbYes, mbNo, mbCancel], [Rst_Yes, Rst_No, Rst_Cancel], Rst_Info ) of
       mrYes:
          begin

@@ -124,7 +124,7 @@ resourcestring
    Rst_Ok = 'Ok';
    Rst_Info = 'Information';
 
-Rst_SaveChanges = 'The GameList has been modified.' + sLineBreak +
+Rst_SaveChanges = 'The GameList: %s has been changed.' + sLineBreak +
                       'Do you want to save the changes before continuing ?';
 
    Rst_CreateFolder = 'The folder does not exist yet.' + sLineBreak +
