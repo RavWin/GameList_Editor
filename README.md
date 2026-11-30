@@ -32,9 +32,13 @@ workflow, and a set of new tools for maintaining large game collections.
   (purges cached views and replaces the list) via *Actions → System*.
 - **Remove from list / Delete** improvements with colored highlighting of
   newly added ROMs.
-- **FindGameRoms** — locate the ROM file for a selected game.
+- **Scan for ROMs** — recursively scans the current system's folder for ROM
+  files matching the **ROM ext** mask and lists the ones not already in the game
+  list as new games to add; if the mask finds nothing but the system already has
+  games, it infers the extension from the first game in the list and scans again.
 - **Save Selected System** — the last selected system (by folder name) is saved
-  with the root folder in `Resources\Settings.ini` and restored on startup.
+  with the root folder in `Settings.ini` (next to the executable) and restored on
+  startup.
 
 ### Scraping
 - **Batch scraping** of all selected games.
@@ -55,9 +59,10 @@ workflow, and a set of new tools for maintaining large game collections.
   the name/folder/image lookup arrays and Screenscraper ID 43, plus system logos.
 - **Proper handling for CPS 1, CPS 2, CPS 3, Famicom and Super Famicom**
   systems (recognition, logos and scraping support).
-- **All resources embedded in the binary.** System logos (with alpha) and other
-  media are compiled into the executable, so a separate `Resources` folder is no
-  longer required at runtime.
+- **Only the app icon is embedded in the binary** (via the project `.res`). The
+  system-logo and default-picture image collections are declared but not yet
+  populated, so system logos are not shown at runtime and no separate
+  `Resources` folder is read for them.
 
 ### UI / usability
 - **Context menus** on the Picture tab (*Change Picture*, *Change Picture to
