@@ -2359,9 +2359,43 @@ var
    _FirstOfGroupByName: TDictionary<string, TGame>;
    _FirstOfGroupByRom: TDictionary<string, TGame>;
    _FirstOfGroupByCrc: TDictionary<string, TGame>;
+   _NameGroupMembers: TDictionary<string, TObjectList<TGame>>;
+   _MemberList: TObjectList<TGame>;
    _Game: TGame;
    _Crc: string;
+   _Key: string;
+   _Best: TGame;
+   _BestDist: Integer;
+   _Dist: Integer;
    ii: Integer;
+
+   //Levenshtein edit distance between two strings (case-insensitive).
+   //Used to pick, among same-name same-CRC games, the one whose ROM filename
+   //is closest to the display name (that one is highlighted in green).
+   function EditDistance( const a, b: string ): Integer;
+   var
+      _D: array of array of Integer;
+      _A, _B: string;
+      _I, _J, _Cost: Integer;
+   begin
+      _A:= LowerCase( a );
+      _B:= LowerCase( b );
+      SetLength( _D, Length( _A ) + 1, Length( _B ) + 1 );
+      for _I:= 0 to Length( _A ) do _D[_I, 0]:= _I;
+      for _J:= 0 to Length( _B ) do _D[0, _J]:= _J;
+      for _I:= 1 to Length( _A ) do begin
+         for _J:= 1 to Length( _B ) do begin
+            if _A[_I] = _B[_J] then
+               _Cost:= 0
+            else
+               _Cost:= 1;
+            _D[_I, _J]:= Min( Min( _D[_I - 1, _J] + 1, _D[_I, _J - 1] + 1 ),
+                              _D[_I - 1, _J - 1] + _Cost );
+         end;
+      end;
+      Result:= _D[Length( _A ), Length( _B )];
+   end;
+
 begin
    if not GSystemList.TryGetValue( getCurrentFolderName, _SystemList ) then Exit;
    if _SystemList = nil then Exit;
@@ -2372,12 +2406,27 @@ begin
    _FirstOfGroupByName:= TDictionary<string, TGame>.Create;
    _FirstOfGroupByRom:= TDictionary<string, TGame>.Create;
    _FirstOfGroupByCrc:= TDictionary<string, TGame>.Create;
+   _NameGroupMembers:= TDictionary<string, TObjectList<TGame>>.Create;
    try
       for _Game in _SystemList do begin
-         if _CountByName.ContainsKey( _Game.Name ) then
-            _CountByName[_Game.Name]:= _CountByName[_Game.Name] + 1
-         else
-            _CountByName.Add( _Game.Name, 1 );
+         //Name group: two games are only considered name-duplicates when they
+         //share BOTH the same name AND the same CRC. Same name but different
+         //CRC (or no CRC at all) means genuinely different games, so they are
+         //not flagged to avoid deleting them as duplicates.
+         _Crc:= _Game.Crc32;
+         if ( not _Game.Name.IsEmpty ) and ( not _Crc.IsEmpty ) then begin
+            _Key:= _Game.Name + #0 + _Crc;
+            if _CountByName.ContainsKey( _Key ) then
+               _CountByName[_Key]:= _CountByName[_Key] + 1
+            else
+               _CountByName.Add( _Key, 1 );
+
+            if not _NameGroupMembers.TryGetValue( _Key, _MemberList ) then begin
+               _MemberList:= TObjectList<TGame>.Create( False );
+               _NameGroupMembers.Add( _Key, _MemberList );
+            end;
+            _MemberList.Add( _Game );
+         end;
 
          if _CountByRom.ContainsKey( ExtractFileName( _Game.PhysicalRomPath ) ) then
             _CountByRom[ExtractFileName( _Game.PhysicalRomPath )]:=
@@ -2385,13 +2434,28 @@ begin
          else
             _CountByRom.Add( ExtractFileName( _Game.PhysicalRomPath ), 1 );
 
-         _Crc:= _Game.Crc32;
          if not _Crc.IsEmpty then begin
             if _CountByCrc.ContainsKey( _Crc ) then
                _CountByCrc[_Crc]:= _CountByCrc[_Crc] + 1
             else
                _CountByCrc.Add( _Crc, 1 );
          end;
+      end;
+
+      //Among each same-name/same-CRC group, pick the game whose ROM filename
+      //is closest to the display name; that one is highlighted in green.
+      for _Key in _NameGroupMembers.Keys do begin
+         if _CountByName[_Key] <= 1 then Continue;
+         _Best:= nil;
+         _BestDist:= MaxInt;
+         for _Game in _NameGroupMembers[_Key] do begin
+            _Dist:= EditDistance( _Game.Name, _Game.RomNameWoExt );
+            if _Dist < _BestDist then begin
+               _BestDist:= _Dist;
+               _Best:= _Game;
+            end;
+         end;
+         if _Best <> nil then _FirstOfGroupByName.Add( _Key, _Best );
       end;
 
       //Highlight the duplicates in lbListRoms (by name, file or CRC).
@@ -2403,15 +2467,13 @@ begin
          if _Game <> nil then _Game.Color:= -1;
       end;
 
-      //Record the first game (in list order) of each duplicate group so it can
-      //be highlighted in green while the other members are highlighted in red.
+      //Record the first game (in list order) of the ROM-file and CRC duplicate
+      //groups so they can be highlighted in green while the other members are
+      //highlighted in red. The name-group green (the game whose ROM filename is
+      //closest to the display name) is already computed above.
       for ii:= 0 to Pred( lbListRoms.Items.Count ) do begin
          _Game:= lbListRoms.Items.Objects[ii] as TGame;
          if _Game = nil then Continue;
-         if ( _CountByName.ContainsKey( _Game.Name ) and
-              ( _CountByName[_Game.Name] > 1 ) and
-              ( not _FirstOfGroupByName.ContainsKey( _Game.Name ) ) ) then
-            _FirstOfGroupByName.Add( _Game.Name, _Game );
          if ( _CountByRom.ContainsKey( ExtractFileName( _Game.PhysicalRomPath ) ) and
               ( _CountByRom[ExtractFileName( _Game.PhysicalRomPath )] > 1 ) and
               ( not _FirstOfGroupByRom.ContainsKey( ExtractFileName( _Game.PhysicalRomPath ) ) ) ) then
@@ -2430,13 +2492,17 @@ begin
          _Game:= lbListRoms.Items.Objects[ii] as TGame;
          if _Game = nil then Continue;
 
-         //Name group
-         if ( _CountByName.ContainsKey( _Game.Name ) and
-              ( _CountByName[_Game.Name] > 1 ) ) then begin
-            if _Game.Color = -1 then _Game.Color:= clRed;
-            if _FirstOfGroupByName.ContainsKey( _Game.Name ) and
-               ( _FirstOfGroupByName[_Game.Name] = _Game ) then
-               _Game.Color:= clGreen;
+         //Name group (same name + same CRC)
+         _Crc:= _Game.Crc32;
+         if ( not _Game.Name.IsEmpty ) and ( not _Crc.IsEmpty ) then begin
+            _Key:= _Game.Name + #0 + _Crc;
+            if ( _CountByName.ContainsKey( _Key ) and
+                 ( _CountByName[_Key] > 1 ) ) then begin
+               if _Game.Color = -1 then _Game.Color:= clRed;
+               if _FirstOfGroupByName.ContainsKey( _Key ) and
+                  ( _FirstOfGroupByName[_Key] = _Game ) then
+                  _Game.Color:= clGreen;
+            end;
          end;
 
          //ROM file group
@@ -2467,6 +2533,9 @@ begin
       _FirstOfGroupByName.Free;
       _FirstOfGroupByRom.Free;
       _FirstOfGroupByCrc.Free;
+      for _Key in _NameGroupMembers.Keys do
+         _NameGroupMembers[_Key].Free;
+      _NameGroupMembers.Free;
    end;
 end;
 
