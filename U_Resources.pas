@@ -104,6 +104,10 @@ resourcestring
 
    Rst_GamesFound = ' game(s) found.';
 
+   Rst_DuplicatesFound = 'Duplicates found: %d group(s), %d game(s) highlighted.' + sLineBreak +
+                         'Green = the game to keep, red = duplicates.';
+   Rst_NoDuplicates = 'No duplicates found.';
+
    Rst_HashWarning = 'Hashing a file can be extremly slow depending on' + sLineBreak +
                      'the file size, your computer, your HDD...' + sLineBreak +
                      'Do you want to hash anyway ?';

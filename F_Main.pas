@@ -2361,12 +2361,16 @@ var
    _FirstOfGroupByCrc: TDictionary<string, TGame>;
    _NameGroupMembers: TDictionary<string, TObjectList<TGame>>;
    _MemberList: TObjectList<TGame>;
+   _EffectiveCrc: TDictionary<TGame, string>;
+   _GroupKeys: THashSet<string>;
    _Game: TGame;
    _Crc: string;
    _Key: string;
    _Best: TGame;
    _BestDist: Integer;
    _Dist: Integer;
+   _DupCount, _GroupCount: Integer;
+   _DupMsg: string;
    ii: Integer;
 
    //Levenshtein edit distance between two strings (case-insensitive).
@@ -2407,13 +2411,22 @@ begin
    _FirstOfGroupByRom:= TDictionary<string, TGame>.Create;
    _FirstOfGroupByCrc:= TDictionary<string, TGame>.Create;
    _NameGroupMembers:= TDictionary<string, TObjectList<TGame>>.Create;
+   _EffectiveCrc:= TDictionary<TGame, string>.Create;
+   _GroupKeys:= THashSet<string>.Create;
    try
       for _Game in _SystemList do begin
-         //Name group: two games are only considered name-duplicates when they
-         //share BOTH the same name AND the same CRC. Same name but different
-         //CRC (or no CRC at all) means genuinely different games, so they are
-         //not flagged to avoid deleting them as duplicates.
+         //Effective CRC: use the stored CRC32 when present, otherwise compute it
+         //from the actual ROM file so content-identical files (e.g. a copy of the
+         //same ROM under another name) are still detected as duplicates.
          _Crc:= _Game.Crc32;
+         if _Crc.IsEmpty then
+            _Crc:= _Game.CalculateCrc32( _Game.PhysicalRomPath );
+         _EffectiveCrc.AddOrSetValue( _Game, _Crc );
+
+         //Name group: two games are only considered name-duplicates when they
+         //share BOTH the same name AND the same effective CRC. Same name but
+         //different CRC (or no CRC at all) means genuinely different games, so
+         //they are not flagged to avoid deleting them as duplicates.
          if ( not _Game.Name.IsEmpty ) and ( not _Crc.IsEmpty ) then begin
             _Key:= _Game.Name + #0 + _Crc;
             if _CountByName.ContainsKey( _Key ) then
@@ -2478,11 +2491,12 @@ begin
               ( _CountByRom[ExtractFileName( _Game.PhysicalRomPath )] > 1 ) and
               ( not _FirstOfGroupByRom.ContainsKey( ExtractFileName( _Game.PhysicalRomPath ) ) ) ) then
             _FirstOfGroupByRom.Add( ExtractFileName( _Game.PhysicalRomPath ), _Game );
-         if ( not _Game.Crc32.IsEmpty ) and
-            _CountByCrc.ContainsKey( _Game.Crc32 ) and
-            ( _CountByCrc[_Game.Crc32] > 1 ) and
-            ( not _FirstOfGroupByCrc.ContainsKey( _Game.Crc32 ) ) then
-            _FirstOfGroupByCrc.Add( _Game.Crc32, _Game );
+         _Crc:= _EffectiveCrc[_Game];
+         if ( not _Crc.IsEmpty ) and
+            _CountByCrc.ContainsKey( _Crc ) and
+            ( _CountByCrc[_Crc] > 1 ) and
+            ( not _FirstOfGroupByCrc.ContainsKey( _Crc ) ) then
+            _FirstOfGroupByCrc.Add( _Crc, _Game );
       end;
 
       //Mark the first (in list order) and the following members of each group.
@@ -2491,13 +2505,14 @@ begin
       for ii:= 0 to Pred( lbListRoms.Items.Count ) do begin
          _Game:= lbListRoms.Items.Objects[ii] as TGame;
          if _Game = nil then Continue;
+         _Crc:= _EffectiveCrc[_Game];
 
          //Name group (same name + same CRC)
-         _Crc:= _Game.Crc32;
          if ( not _Game.Name.IsEmpty ) and ( not _Crc.IsEmpty ) then begin
             _Key:= _Game.Name + #0 + _Crc;
             if ( _CountByName.ContainsKey( _Key ) and
                  ( _CountByName[_Key] > 1 ) ) then begin
+               _GroupKeys.Add( _Key );
                if _Game.Color = -1 then _Game.Color:= clRed;
                if _FirstOfGroupByName.ContainsKey( _Key ) and
                   ( _FirstOfGroupByName[_Key] = _Game ) then
@@ -2508,6 +2523,7 @@ begin
          //ROM file group
          if ( _CountByRom.ContainsKey( ExtractFileName( _Game.PhysicalRomPath ) ) and
               ( _CountByRom[ExtractFileName( _Game.PhysicalRomPath )] > 1 ) ) then begin
+            _GroupKeys.Add( 'rom:' + ExtractFileName( _Game.PhysicalRomPath ) );
             if _Game.Color = -1 then _Game.Color:= clRed;
             if _FirstOfGroupByRom.ContainsKey( ExtractFileName( _Game.PhysicalRomPath ) ) and
                ( _FirstOfGroupByRom[ExtractFileName( _Game.PhysicalRomPath )] = _Game ) then
@@ -2515,17 +2531,31 @@ begin
          end;
 
          //CRC group
-         if ( not _Game.Crc32.IsEmpty ) and
-            _CountByCrc.ContainsKey( _Game.Crc32 ) and
-            ( _CountByCrc[_Game.Crc32] > 1 ) then begin
+         if ( not _Crc.IsEmpty ) and
+            _CountByCrc.ContainsKey( _Crc ) and
+            ( _CountByCrc[_Crc] > 1 ) then begin
+            _GroupKeys.Add( 'crc:' + _Crc );
             if _Game.Color = -1 then _Game.Color:= clRed;
-            if _FirstOfGroupByCrc.ContainsKey( _Game.Crc32 ) and
-               ( _FirstOfGroupByCrc[_Game.Crc32] = _Game ) then
+            if _FirstOfGroupByCrc.ContainsKey( _Crc ) and
+               ( _FirstOfGroupByCrc[_Crc] = _Game ) then
                _Game.Color:= clGreen;
          end;
       end;
       lbListRoms.Invalidate;
       mLog.Lines.Add( 'Duplicates highlighted (by name / file / CRC)' );
+
+      //Summarize the results for the user.
+      _DupCount:= 0;
+      for ii:= 0 to Pred( lbListRoms.Items.Count ) do begin
+         _Game:= lbListRoms.Items.Objects[ii] as TGame;
+         if ( _Game <> nil ) and ( _Game.Color = clRed ) then Inc( _DupCount );
+      end;
+      _GroupCount:= _GroupKeys.Count;
+      if _DupCount > 0 then begin
+         _DupMsg:= Format( Rst_DuplicatesFound, [ _GroupCount, _DupCount ] );
+         MyMessageDlg( _DupMsg, mtInformation, [mbOk], [Rst_Ok], Rst_Info );
+      end else
+         MyMessageDlg( Rst_NoDuplicates, mtInformation, [mbOk], [Rst_Ok], Rst_Info );
    finally
       _CountByName.Free;
       _CountByRom.Free;
@@ -2536,6 +2566,8 @@ begin
       for _Key in _NameGroupMembers.Keys do
          _NameGroupMembers[_Key].Free;
       _NameGroupMembers.Free;
+      _EffectiveCrc.Free;
+      _GroupKeys.Free;
    end;
 end;
 
