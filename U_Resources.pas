@@ -140,7 +140,8 @@ Rst_SaveChanges = 'The GameList: %s has been changed.' + sLineBreak +
       'Video updated: %d   Video not found: %d';
    Rst_RescrapeTextDone = 'Text info re-scraping finished.' + sLineBreak +
       'Processed: %d game(s)   Not found: %d game(s)' + sLineBreak +
-      'Info updated: %d   Info not found: %d';
+      'Info updated: %d   Info not found: %d' + sLineBreak +
+      'Skipped: %d game(s)';
    Rst_FindImageDone = 'Image search finished: %d game(s) updated.';
    Rst_FindVideoDone = 'Video search finished: %d game(s) updated.';
 
@@ -532,7 +533,7 @@ const
    Cst_AttLang = 'langue';
    Cst_AttId = 'id';
    Cst_PngExt = 'png';
-    Cst_ScrapeNotFoundMarker = 'ZZZ(notgame):#NONGAME';
+    Cst_ScrapeNotFoundMarker = 'ZZZ(notgame):';
    Cst_MediaBox2d = 'box-2D';
    Cst_MediaScreenShot = 'ss';
    Cst_MediaSsTitle = 'sstitle';

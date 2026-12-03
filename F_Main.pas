@@ -4084,14 +4084,14 @@ var
    _Node: IXMLNode;
    _GameListPath: string;
    _NodeAdded, _ChangedAny: Boolean;
-_Processed, _NotFound, _InfoApplied, _InfoNotFound, _LogIdx, ii: Integer;
+_Processed, _NotFound, _InfoApplied, _InfoNotFound, _Skipped, _LogIdx, ii: Integer;
    _Name, _Desc, _Region, _Genre, _Publisher, _Developer,
    _Players, _Rating, _Date: string;
  begin
     if lbListRoms.SelCount < 1 then Exit;
 
     _Processed:= 0; _NotFound:= 0;
-    _InfoApplied:= 0; _InfoNotFound:= 0; _LogIdx:= 0;
+    _InfoApplied:= 0; _InfoNotFound:= 0; _Skipped:= 0; _LogIdx:= 0;
 
     mLog.Lines.Add( '=== ' + ScrapeLogTime + ' Scrape text only started: ' +
                     IntToStr( lbListRoms.SelCount ) + ' items ===' );
@@ -4113,6 +4113,7 @@ _Processed, _NotFound, _InfoApplied, _InfoNotFound, _LogIdx, ii: Integer;
           _Game:= ( lbListRoms.Items.Objects[ii] as TGame );
           if _Game = nil then begin
              ScrapeLogGameResult( _LogIdx, '?', 'request failed' );
+             Inc( _Skipped );
              ProgressBarScrape.Position:= ProgressBarScrape.Position + 1;
              Continue;
           end;
@@ -4128,6 +4129,7 @@ _Processed, _NotFound, _InfoApplied, _InfoNotFound, _LogIdx, ii: Integer;
 
          if not GetGameXml( GetCurrentSystemId, _Game ) then begin
             ScrapeLogGameResult( _LogIdx, _Game.Name, 'request failed' );
+            Inc( _Skipped );
             ProgressBarScrape.Position:= ProgressBarScrape.Position + 1;
             Continue;
          end;
@@ -4176,6 +4178,7 @@ _Processed, _NotFound, _InfoApplied, _InfoNotFound, _LogIdx, ii: Integer;
          if not Assigned( _Node ) then begin
             XMLDoc.Active:= False;
             ScrapeLogGameResult( _LogIdx, _Game.Name, 'node not found' );
+            Inc( _Skipped );
             ProgressBarScrape.Position:= ProgressBarScrape.Position + 1;
             Continue;
          end;
@@ -4255,8 +4258,12 @@ if _ChangedAny then Inc( _InfoApplied );
 
 if _ChangedAny then
             ScrapeLogGameResult( _LogIdx, _Game.Name, 'info applied' )
-         else
+         else begin
             ScrapeLogGameResult( _LogIdx, _Game.Name, 'no new data' );
+            //count "no new data" as skipped, but only when the game actually had
+            //info fields; an empty result is already counted as info-not-found
+            if FInfosList.Count > 0 then Inc( _Skipped );
+         end;
 
          if _ChangedAny or _NodeAdded then begin
             if _NodeAdded then
@@ -4284,11 +4291,11 @@ if _ChangedAny then
     mLog.Lines.Add( '=== ' + ScrapeLogTime + ' Scrape text finished: ' +
        'processed=' + IntToStr( _Processed ) +
        ' found=' + IntToStr( _InfoApplied ) +
-       ' missing=' + IntToStr( _Processed - _InfoApplied ) +
-       ' skipped=0 ===' );
+       ' missing=' + IntToStr( _NotFound + _InfoNotFound ) +
+       ' skipped=' + IntToStr( _Skipped ) + ' ===' );
 
     MyMessageDlg( Format( Rst_RescrapeTextDone,
-      [ _Processed, _NotFound, _InfoApplied, _InfoNotFound ] ),
+      [ _Processed, _NotFound, _InfoApplied, _InfoNotFound, _Skipped ] ),
       mtInformation, [mbOK], [Rst_Ok], Rst_Info );
 end;
 

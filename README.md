@@ -1,6 +1,6 @@
 # GameList Editor RaJa Edition
 
-This is a **RaJa fork** of [GameList Editor](https://github.com/andresdelcampo/GameList_Editor),
+This is a **RaJa's fork** of [GameList Editor](https://github.com/andresdelcampo/GameList_Editor),
 built on top of the GameList Editor 2025. It adds a refreshed UI, a faster and safer
 workflow, and a set of new tools for maintaining large game collections.
 
