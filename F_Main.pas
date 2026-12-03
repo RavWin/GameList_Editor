@@ -2349,33 +2349,35 @@ begin
    RefreshListRoms;
 end;
 
-//Finds and highlights duplicates in the advanced game list
+//Finds and highlights duplicates in the advanced game list.
+//Two games are considered duplicates when their ROM content is identical
+//(same MD5/SHA1/CRC32 of the actual file, computed on the fly when the hashes
+//are missing). Even games that are not adjacent in the list are compared, and
+//identical files re-used under several titles are still shown as duplicates.
+//The green game of each group is the one whose ROM filename is closest to its
+//display name (i.e. the cleanest/canonical entry to keep).
 procedure TFrm_Editor.bFindDupesClick(Sender: TObject);
 var
    _SystemList: TObjectList<TGame>;
-   _CountByName: TDictionary<string, Integer>;
+   _CountByContent: TDictionary<string, Integer>;
    _CountByRom: TDictionary<string, Integer>;
-   _CountByCrc: TDictionary<string, Integer>;
-   _FirstOfGroupByName: TDictionary<string, TGame>;
+   _ContentMembers: TDictionary<string, TObjectList<TGame>>;
+   _FirstOfGroupByContent: TDictionary<string, TGame>;
    _FirstOfGroupByRom: TDictionary<string, TGame>;
-   _FirstOfGroupByCrc: TDictionary<string, TGame>;
-   _NameGroupMembers: TDictionary<string, TObjectList<TGame>>;
-   _MemberList: TObjectList<TGame>;
-   _EffectiveCrc: TDictionary<TGame, string>;
+   _ContentKeyMap: TDictionary<TGame, string>;
    _GroupKeys: THashSet<string>;
+   _MemberList: TObjectList<TGame>;
    _Game: TGame;
-   _Crc: string;
    _Key: string;
    _Best: TGame;
    _BestDist: Integer;
    _Dist: Integer;
    _DupCount, _GroupCount: Integer;
-   _DupMsg: string;
    ii: Integer;
 
    //Levenshtein edit distance between two strings (case-insensitive).
-   //Used to pick, among same-name same-CRC games, the one whose ROM filename
-   //is closest to the display name (that one is highlighted in green).
+   //Used to pick, within a duplicate group, the game whose ROM filename is
+   //closest to the display name (that one is highlighted in green).
    function EditDistance( const a, b: string ): Integer;
    var
       _D: array of array of Integer;
@@ -2400,43 +2402,50 @@ var
       Result:= _D[Length( _A ), Length( _B )];
    end;
 
+   //Builds a content key for the game by hashing its actual ROM file when the
+   //stored MD5/SHA1/CRC32 are missing, so identical files are detected even
+   //without hashes present in gamelist.xml. Returns '' when nothing could be
+   //computed (e.g. the file is missing).
+   function ContentKey( const aGame: TGame ): string;
+   var
+      _Md5, _Sha1, _Crc: string;
+   begin
+      _Md5:= aGame.Md5;
+      if _Md5.IsEmpty then _Md5:= aGame.CalculateMd5( aGame.PhysicalRomPath );
+      _Sha1:= aGame.Sha1;
+      if _Sha1.IsEmpty then _Sha1:= aGame.CalculateSha1( aGame.PhysicalRomPath );
+      _Crc:= aGame.Crc32;
+      if _Crc.IsEmpty then _Crc:= aGame.CalculateCrc32( aGame.PhysicalRomPath );
+      if ( _Md5.IsEmpty ) and ( _Sha1.IsEmpty ) and ( _Crc.IsEmpty ) then
+         Result:= ''
+      else
+         Result:= _Md5 + '|' + _Sha1 + '|' + _Crc;
+   end;
+
 begin
    if not GSystemList.TryGetValue( getCurrentFolderName, _SystemList ) then Exit;
    if _SystemList = nil then Exit;
 
-   _CountByName:= TDictionary<string, Integer>.Create;
+   _CountByContent:= TDictionary<string, Integer>.Create;
    _CountByRom:= TDictionary<string, Integer>.Create;
-   _CountByCrc:= TDictionary<string, Integer>.Create;
-   _FirstOfGroupByName:= TDictionary<string, TGame>.Create;
+   _ContentMembers:= TDictionary<string, TObjectList<TGame>>.Create;
+   _FirstOfGroupByContent:= TDictionary<string, TGame>.Create;
    _FirstOfGroupByRom:= TDictionary<string, TGame>.Create;
-   _FirstOfGroupByCrc:= TDictionary<string, TGame>.Create;
-   _NameGroupMembers:= TDictionary<string, TObjectList<TGame>>.Create;
-   _EffectiveCrc:= TDictionary<TGame, string>.Create;
+   _ContentKeyMap:= TDictionary<TGame, string>.Create;
    _GroupKeys:= THashSet<string>.Create;
    try
       for _Game in _SystemList do begin
-         //Effective CRC: use the stored CRC32 when present, otherwise compute it
-         //from the actual ROM file so content-identical files (e.g. a copy of the
-         //same ROM under another name) are still detected as duplicates.
-         _Crc:= _Game.Crc32;
-         if _Crc.IsEmpty then
-            _Crc:= _Game.CalculateCrc32( _Game.PhysicalRomPath );
-         _EffectiveCrc.AddOrSetValue( _Game, _Crc );
-
-         //Name group: two games are only considered name-duplicates when they
-         //share BOTH the same name AND the same effective CRC. Same name but
-         //different CRC (or no CRC at all) means genuinely different games, so
-         //they are not flagged to avoid deleting them as duplicates.
-         if ( not _Game.Name.IsEmpty ) and ( not _Crc.IsEmpty ) then begin
-            _Key:= _Game.Name + #0 + _Crc;
-            if _CountByName.ContainsKey( _Key ) then
-               _CountByName[_Key]:= _CountByName[_Key] + 1
+         _Key:= ContentKey( _Game );
+         _ContentKeyMap.AddOrSetValue( _Game, _Key );
+         if not _Key.IsEmpty then begin
+            if _CountByContent.ContainsKey( _Key ) then
+               _CountByContent[_Key]:= _CountByContent[_Key] + 1
             else
-               _CountByName.Add( _Key, 1 );
+               _CountByContent.Add( _Key, 1 );
 
-            if not _NameGroupMembers.TryGetValue( _Key, _MemberList ) then begin
+            if not _ContentMembers.TryGetValue( _Key, _MemberList ) then begin
                _MemberList:= TObjectList<TGame>.Create( False );
-               _NameGroupMembers.Add( _Key, _MemberList );
+               _ContentMembers.Add( _Key, _MemberList );
             end;
             _MemberList.Add( _Game );
          end;
@@ -2446,44 +2455,34 @@ begin
                _CountByRom[ExtractFileName( _Game.PhysicalRomPath )] + 1
          else
             _CountByRom.Add( ExtractFileName( _Game.PhysicalRomPath ), 1 );
-
-         if not _Crc.IsEmpty then begin
-            if _CountByCrc.ContainsKey( _Crc ) then
-               _CountByCrc[_Crc]:= _CountByCrc[_Crc] + 1
-            else
-               _CountByCrc.Add( _Crc, 1 );
-         end;
       end;
 
-      //Among each same-name/same-CRC group, pick the game whose ROM filename
-      //is closest to the display name; that one is highlighted in green.
-      for _Key in _NameGroupMembers.Keys do begin
-         if _CountByName[_Key] <= 1 then Continue;
+      //For each content group with more than one member, pick the game whose
+      //ROM filename is closest to its display name; that one is highlighted in
+      //green while the other members are highlighted in red.
+      for _Key in _ContentMembers.Keys do begin
+         if _CountByContent[_Key] <= 1 then Continue;
          _Best:= nil;
          _BestDist:= MaxInt;
-         for _Game in _NameGroupMembers[_Key] do begin
+         for _Game in _ContentMembers[_Key] do begin
             _Dist:= EditDistance( _Game.Name, _Game.RomNameWoExt );
-            if _Dist < _BestDist then begin
+            if ( _Dist < _BestDist ) or
+               ( ( _Dist = _BestDist ) and ( _Best <> nil ) and
+                 ( Length( _Game.Name ) < Length( _Best.Name ) ) ) then begin
                _BestDist:= _Dist;
                _Best:= _Game;
             end;
          end;
-         if _Best <> nil then _FirstOfGroupByName.Add( _Key, _Best );
+         if _Best <> nil then _FirstOfGroupByContent.Add( _Key, _Best );
       end;
 
-      //Highlight the duplicates in lbListRoms (by name, file or CRC).
-      //The first game of each duplicate group is green, the following ones red,
-      //so that several consecutive duplicate groups do not blend together.
       //Reset all colors first.
       for ii:= 0 to Pred( lbListRoms.Items.Count ) do begin
          _Game:= lbListRoms.Items.Objects[ii] as TGame;
          if _Game <> nil then _Game.Color:= -1;
       end;
 
-      //Record the first game (in list order) of the ROM-file and CRC duplicate
-      //groups so they can be highlighted in green while the other members are
-      //highlighted in red. The name-group green (the game whose ROM filename is
-      //closest to the display name) is already computed above.
+      //Record the first game (in list order) of the ROM-file duplicate groups.
       for ii:= 0 to Pred( lbListRoms.Items.Count ) do begin
          _Game:= lbListRoms.Items.Objects[ii] as TGame;
          if _Game = nil then Continue;
@@ -2491,33 +2490,24 @@ begin
               ( _CountByRom[ExtractFileName( _Game.PhysicalRomPath )] > 1 ) and
               ( not _FirstOfGroupByRom.ContainsKey( ExtractFileName( _Game.PhysicalRomPath ) ) ) ) then
             _FirstOfGroupByRom.Add( ExtractFileName( _Game.PhysicalRomPath ), _Game );
-         _Crc:= _EffectiveCrc[_Game];
-         if ( not _Crc.IsEmpty ) and
-            _CountByCrc.ContainsKey( _Crc ) and
-            ( _CountByCrc[_Crc] > 1 ) and
-            ( not _FirstOfGroupByCrc.ContainsKey( _Crc ) ) then
-            _FirstOfGroupByCrc.Add( _Crc, _Game );
       end;
 
-      //Mark the first (in list order) and the following members of each group.
-      //A game can belong to several groups (name, rom file, crc); green (group
-      //starter) takes precedence over red.
+      //Mark the duplicates. A game can belong to both a content group and a
+      //ROM-file group; green (group keeper) takes precedence over red.
       for ii:= 0 to Pred( lbListRoms.Items.Count ) do begin
          _Game:= lbListRoms.Items.Objects[ii] as TGame;
          if _Game = nil then Continue;
-         _Crc:= _EffectiveCrc[_Game];
+         _Key:= _ContentKeyMap[_Game];
 
-         //Name group (same name + same CRC)
-         if ( not _Game.Name.IsEmpty ) and ( not _Crc.IsEmpty ) then begin
-            _Key:= _Game.Name + #0 + _Crc;
-            if ( _CountByName.ContainsKey( _Key ) and
-                 ( _CountByName[_Key] > 1 ) ) then begin
-               _GroupKeys.Add( _Key );
-               if _Game.Color = -1 then _Game.Color:= clRed;
-               if _FirstOfGroupByName.ContainsKey( _Key ) and
-                  ( _FirstOfGroupByName[_Key] = _Game ) then
-                  _Game.Color:= clGreen;
-            end;
+         //Content group
+         if ( not _Key.IsEmpty ) and
+            _CountByContent.ContainsKey( _Key ) and
+            ( _CountByContent[_Key] > 1 ) then begin
+            _GroupKeys.Add( _Key );
+            if _Game.Color = -1 then _Game.Color:= clRed;
+            if _FirstOfGroupByContent.ContainsKey( _Key ) and
+               ( _FirstOfGroupByContent[_Key] = _Game ) then
+               _Game.Color:= clGreen;
          end;
 
          //ROM file group
@@ -2529,20 +2519,9 @@ begin
                ( _FirstOfGroupByRom[ExtractFileName( _Game.PhysicalRomPath )] = _Game ) then
                _Game.Color:= clGreen;
          end;
-
-         //CRC group
-         if ( not _Crc.IsEmpty ) and
-            _CountByCrc.ContainsKey( _Crc ) and
-            ( _CountByCrc[_Crc] > 1 ) then begin
-            _GroupKeys.Add( 'crc:' + _Crc );
-            if _Game.Color = -1 then _Game.Color:= clRed;
-            if _FirstOfGroupByCrc.ContainsKey( _Crc ) and
-               ( _FirstOfGroupByCrc[_Crc] = _Game ) then
-               _Game.Color:= clGreen;
-         end;
       end;
       lbListRoms.Invalidate;
-      mLog.Lines.Add( 'Duplicates highlighted (by name / file / CRC)' );
+      mLog.Lines.Add( 'Duplicates highlighted (by content / file)' );
 
       //Summarize the results for the user.
       _DupCount:= 0;
@@ -2551,22 +2530,20 @@ begin
          if ( _Game <> nil ) and ( _Game.Color = clRed ) then Inc( _DupCount );
       end;
       _GroupCount:= _GroupKeys.Count;
-      if _DupCount > 0 then begin
-         _DupMsg:= Format( Rst_DuplicatesFound, [ _GroupCount, _DupCount ] );
-         MyMessageDlg( _DupMsg, mtInformation, [mbOk], [Rst_Ok], Rst_Info );
-      end else
+      if _DupCount > 0 then
+         MyMessageDlg( Format( Rst_DuplicatesFound, [ _GroupCount, _DupCount ] ),
+                       mtInformation, [mbOk], [Rst_Ok], Rst_Info )
+      else
          MyMessageDlg( Rst_NoDuplicates, mtInformation, [mbOk], [Rst_Ok], Rst_Info );
    finally
-      _CountByName.Free;
+      _CountByContent.Free;
       _CountByRom.Free;
-      _CountByCrc.Free;
-      _FirstOfGroupByName.Free;
+      for _Key in _ContentMembers.Keys do
+         _ContentMembers[_Key].Free;
+      _ContentMembers.Free;
+      _FirstOfGroupByContent.Free;
       _FirstOfGroupByRom.Free;
-      _FirstOfGroupByCrc.Free;
-      for _Key in _NameGroupMembers.Keys do
-         _NameGroupMembers[_Key].Free;
-      _NameGroupMembers.Free;
-      _EffectiveCrc.Free;
+      _ContentKeyMap.Free;
       _GroupKeys.Free;
    end;
 end;
