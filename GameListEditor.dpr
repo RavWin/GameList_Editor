@@ -15,6 +15,7 @@ uses
   F_ConfigureNetwork in 'F_ConfigureNetwork.pas' {Frm_Network},
   F_AdvNameEditor in 'F_AdvNameEditor.pas' {Frm_AdvNameEditor},
   U_DownloadThread in 'U_DownloadThread.pas',
+  U_FindDuplicatesThread in 'U_FindDuplicatesThread.pas',
   GameListEditor_TLB in 'GameListEditor_TLB.pas';
 
 {$R *.res}

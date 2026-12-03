@@ -11,7 +11,7 @@ uses
    Vcl.ExtCtrls, Vcl.Imaging.pngimage, Vcl.Imaging.jpeg, Vcl.Menus, Vcl.ComCtrls, Vcl.StdCtrls,
    Xml.omnixmldom, Xml.xmldom, Xml.XMLIntf, Xml.XMLDoc, Xml.Win.msxmldom,
    F_MoreInfos, F_About, F_Help, F_ConfigureSSH, U_gnugettext, U_Resources, U_Game,
-   F_ConfigureNetwork, F_AdvNameEditor, U_DownloadThread, IdURI,
+   F_ConfigureNetwork, F_AdvNameEditor, U_DownloadThread, U_FindDuplicatesThread, IdURI,
    RVer,
    Vcl.OleCtrls, WMPLib_TLB, System.Net.URLClient,
    System.Net.HttpClient, System.Net.HttpClientComponent, System.Actions,
@@ -373,6 +373,7 @@ type
       FInfosList: TStringList;
       FMaxThreads, FThreadCount, FStartCount: Integer;
       FTempXmlPath: string;
+      FDupesRunning: Boolean;
 
       procedure LoadFromIni;
       procedure SaveToIni;
@@ -434,6 +435,7 @@ type
       procedure GetPictures;
       procedure GetPicture( aMedia: TMediaInfo );
       procedure ThreadTerminated( Sender: TObject );
+      procedure DupesThreadTerminated( Sender: TObject );
       procedure EmptyScrapeFields;
       procedure ConvertScrapeToUpOrLow( aUp: Boolean = False );
       procedure UpdateVideo( aGame: TGame );
@@ -2356,15 +2358,48 @@ end;
 //identical files re-used under several titles are still shown as duplicates.
 //The green game of each group is the one whose ROM filename is closest to its
 //display name (i.e. the cleanest/canonical entry to keep).
+//
+//The hashing runs in a background thread (TFindDuplicatesThread): first the
+//cheap CRC32 is computed for every ROM, then only the CRC32 collision groups
+//(games far apart that share a CRC) are verified with the heavier MD5/SHA1.
+//Progress is shown in the progress bar and logged to mLog as it goes; the
+//grouping/highlighting is done on the main thread once the hashing finishes.
 procedure TFrm_Editor.bFindDupesClick(Sender: TObject);
 var
    _SystemList: TObjectList<TGame>;
+   _Thread: TFindDuplicatesThread;
+begin
+   if FDupesRunning then Exit;
+   if not GSystemList.TryGetValue( getCurrentFolderName, _SystemList ) then Exit;
+   if _SystemList = nil then Exit;
+   if _SystemList.Count = 0 then Exit;
+
+   FDupesRunning:= True;
+   aFindDuplicates.Enabled:= False;
+   ProgressBar.Visible:= True;
+   ProgressBar.Max:= _SystemList.Count * 2;
+   ProgressBar.Position:= 0;
+   mLog.Lines.Add( '=== ' + ScrapeLogTime + ' Find duplicates started: ' +
+                   IntToStr( _SystemList.Count ) + ' games to hash' );
+
+   _Thread:= TFindDuplicatesThread.Create;
+   _Thread.Games:= _SystemList;
+   _Thread.OnTerminate:= DupesThreadTerminated;
+   _Thread.Start;
+end;
+
+//Called on the main thread when the duplicate-finding thread has finished
+//hashing. Groups the games by content, marks the duplicates (green = the
+//cleanest entry to keep) and summarizes the results for the user.
+procedure TFrm_Editor.DupesThreadTerminated( Sender: TObject );
+var
+   _Thread: TFindDuplicatesThread;
+   _ContentKeyMap: TDictionary<TGame, string>;
    _CountByContent: TDictionary<string, Integer>;
    _CountByRom: TDictionary<string, Integer>;
    _ContentMembers: TDictionary<string, TObjectList<TGame>>;
    _FirstOfGroupByContent: TDictionary<string, TGame>;
    _FirstOfGroupByRom: TDictionary<string, TGame>;
-   _ContentKeyMap: TDictionary<TGame, string>;
    _GroupKeys: THashSet<string>;
    _MemberList: TObjectList<TGame>;
    _Game: TGame;
@@ -2402,41 +2437,25 @@ var
       Result:= _D[Length( _A ), Length( _B )];
    end;
 
-   //Builds a content key for the game by hashing its actual ROM file when the
-   //stored MD5/SHA1/CRC32 are missing, so identical files are detected even
-   //without hashes present in gamelist.xml. Returns '' when nothing could be
-   //computed (e.g. the file is missing).
-   function ContentKey( const aGame: TGame ): string;
-   var
-      _Md5, _Sha1, _Crc: string;
-   begin
-      _Md5:= aGame.Md5;
-      if _Md5.IsEmpty then _Md5:= aGame.CalculateMd5( aGame.PhysicalRomPath );
-      _Sha1:= aGame.Sha1;
-      if _Sha1.IsEmpty then _Sha1:= aGame.CalculateSha1( aGame.PhysicalRomPath );
-      _Crc:= aGame.Crc32;
-      if _Crc.IsEmpty then _Crc:= aGame.CalculateCrc32( aGame.PhysicalRomPath );
-      if ( _Md5.IsEmpty ) and ( _Sha1.IsEmpty ) and ( _Crc.IsEmpty ) then
-         Result:= ''
-      else
-         Result:= _Md5 + '|' + _Sha1 + '|' + _Crc;
-   end;
-
 begin
-   if not GSystemList.TryGetValue( getCurrentFolderName, _SystemList ) then Exit;
-   if _SystemList = nil then Exit;
+   //Take ownership of the map produced by the thread (so it is not freed with
+   //the thread object) and re-enable the UI.
+   _Thread:= TFindDuplicatesThread( Sender );
+   _ContentKeyMap:= _Thread.ContentKeyMap;
+   _Thread.ContentKeyMap:= nil;
+   aFindDuplicates.Enabled:= True;
+   ProgressBar.Visible:= False;
+   FDupesRunning:= False;
 
    _CountByContent:= TDictionary<string, Integer>.Create;
    _CountByRom:= TDictionary<string, Integer>.Create;
    _ContentMembers:= TDictionary<string, TObjectList<TGame>>.Create;
    _FirstOfGroupByContent:= TDictionary<string, TGame>.Create;
    _FirstOfGroupByRom:= TDictionary<string, TGame>.Create;
-   _ContentKeyMap:= TDictionary<TGame, string>.Create;
    _GroupKeys:= THashSet<string>.Create;
    try
-      for _Game in _SystemList do begin
-         _Key:= ContentKey( _Game );
-         _ContentKeyMap.AddOrSetValue( _Game, _Key );
+      for _Game in _ContentKeyMap.Keys do begin
+         _Key:= _ContentKeyMap[_Game];
          if not _Key.IsEmpty then begin
             if _CountByContent.ContainsKey( _Key ) then
                _CountByContent[_Key]:= _CountByContent[_Key] + 1
@@ -2521,7 +2540,7 @@ begin
          end;
       end;
       lbListRoms.Invalidate;
-      mLog.Lines.Add( 'Duplicates highlighted (by content / file)' );
+      mLog.Lines.Add( '=== ' + ScrapeLogTime + ' Find duplicates finished' );
 
       //Summarize the results for the user.
       _DupCount:= 0;
