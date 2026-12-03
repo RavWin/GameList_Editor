@@ -519,7 +519,9 @@ end;
 function TFrm_Editor.GetImageFolderPath: string;
 begin
    //The leading "./" matches the format the consoles (e.g. the R36H) expect
-   //for image/video paths in gamelist.xml.
+   //for image/video paths in gamelist.xml. When the system already stores its
+   //images in a folder (FImageFolder, computed as the most common folder), keep
+   //writing there; otherwise fall back to the EmulationStation standard.
    if FImageFolder.IsEmpty then
       Result:= './' + Cst_MediaFolderName + '/' + Cst_MediaImageSubFolder + '/'
    else if Copy( FImageFolder, 1, 2 ) = './' then
@@ -1512,15 +1514,6 @@ end;
 //Loading the game list of a system into the games listbox
 procedure TFrm_Editor.LoadGamesList( const aSystem: string );
 
-   //retrieves the path to the images (from the xml)
-   procedure GetImageFolder( aGame: TGame );
-   var
-      EndPos: Integer;
-   begin
-      EndPos:= LastDelimiter( '/', aGame.ImagePath );
-      FImageFolder:= Copy( aGame.ImagePath, 1, EndPos );
-   end;
-
    procedure GetVideoFolder( aGame: TGame );
    var
       EndPos: Integer;
@@ -1632,17 +1625,17 @@ var
    _TmpList: TObjectList<TGame>;
    _TmpGame: TGame;
    _FilterIndex: Integer;
-   _ImageFolderFound: Boolean;
    _VideoFolderFound: Boolean;
    _FormatSettings: TFormatSettings;
    _ParsedReferenceRating, _ParsedGameRating: Double;
    _ParsedReferenceDate: TDate;
    _NameCountMap: TDictionary<string, Integer>;
    _ROMPathCountMap: TDictionary<string, Integer>;
+   _ImageFolderCounts: TDictionary<string, Integer>;
+   _Key: string;
 begin
    //store the "number" of the filter.
    _FilterIndex:= Cbx_Filter.ItemIndex;
-   _ImageFolderFound:= False;
    _VideoFolderFound:= False;
    StopGameVideo;
 
@@ -1701,13 +1694,23 @@ begin
 
       //Loop over the game list to add the names
       //to the games listbox
+      _ImageFolderCounts:= TDictionary<string, Integer>.Create;
+      try
       for _TmpGame in _TmpList do begin
 
-         //Retrieve the link to the images for this system (xml link)
-         if not ( _TmpGame.ImagePath.IsEmpty ) and
-            not _ImageFolderFound then begin
-            GetImageFolder( _TmpGame );
-            _ImageFolderFound:= True;
+         //Count how often each image folder is used across the system. The most
+         //common folder wins; if no game has an image, FImageFolder stays empty
+         //and the standard media/images folder is used.
+         if not _TmpGame.ImagePath.IsEmpty then begin
+            var _ImgDir:= '';
+            var _EndPos:= LastDelimiter( '/', _TmpGame.ImagePath );
+            if _EndPos > 0 then _ImgDir:= Copy( _TmpGame.ImagePath, 1, _EndPos );
+            if not _ImgDir.IsEmpty then begin
+               if _ImageFolderCounts.ContainsKey( _ImgDir ) then
+                  _ImageFolderCounts[_ImgDir]:= _ImageFolderCounts[_ImgDir] + 1
+               else
+                  _ImageFolderCounts.Add( _ImgDir, 1 );
+            end;
          end;
 
          if not ( _TmpGame.VideoPath.IsEmpty ) and
@@ -1770,6 +1773,19 @@ begin
                   FFilteredGames.Add( _TmpGame )
             end;
          end
+      end;
+
+      //Pick the most common image folder among the system's games and store it
+      //so GetImageFolderPath keeps writing images where they already are. If no
+      //game has an image, FImageFolder stays empty and the standard folder is used.
+      FImageFolder:= '';
+      for _Key in _ImageFolderCounts.Keys do begin
+         if ( FImageFolder = '' ) or
+            ( _ImageFolderCounts[_Key] > _ImageFolderCounts[FImageFolder] ) then
+            FImageFolder:= _Key;
+      end;
+      finally
+         _ImageFolderCounts.Free;
       end;
 
       // Free the dictionaries if they were created
