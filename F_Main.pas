@@ -5814,6 +5814,40 @@ begin
          XMLDoc.LoadFromStream( Stream );
          XMLDoc.SaveToFile( FTempXmlPath );
       except
+         on E : EDOMParseError do
+         begin
+            //Screenscraper sometimes appends a plain-text footer right after the
+            //root </Data> tag (e.g. "CRC non trouvé ..."). MSXML rejects anything
+            //after the root element, so we retry once with that trailing text cut
+            //off at the root closing tag. Keep the raw bytes for diagnostics if
+            //the document still cannot be parsed.
+            try
+               Stream.Position:= 0;
+               var s:= TEncoding.UTF8.GetString( Stream.Bytes );
+               var i:= s.LastIndexOf( '</' + Cst_DataNode + '>' );
+               if i >= 0 then begin
+                  s:= Copy( s, 1, i + Length( '</' + Cst_DataNode + '>' ) );
+                  var B:= TEncoding.UTF8.GetBytes( s );
+                  Stream.Clear;
+                  Stream.Write( B[0], Length( B ) );
+                  Stream.Position:= 0;
+                  XMLDoc.LoadFromStream( Stream );
+                  XMLDoc.SaveToFile( FTempXmlPath );
+                  Result:= True;
+                  Exit;
+               end;
+            except
+            end;
+            //Keep the raw bytes so the actual server reply can be inspected,
+            //and treat the request as failed instead of showing a misleading
+            //network-error dialog.
+            try
+               Stream.Position:= 0;
+               Stream.SaveToFile( FTempXmlPath + '.raw' );
+            except
+            end;
+            Exit;
+         end;
          on E : Exception do
          begin
             // Legacy errors
